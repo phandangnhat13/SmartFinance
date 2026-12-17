@@ -3,14 +3,10 @@ import { SpendingAlertStatus, SpendingAlertType } from '@prisma/client';
 import { Type } from 'class-transformer';
 import { IsEnum, IsInt, IsOptional, Max, Min } from 'class-validator';
 
-/**
- * Upper bound for `page`. It is not enough to rely on JavaScript's safe-integer
- * range: `skip = (page - 1) * limit` is sent to PostgreSQL as OFFSET, which
- * must fit a 64-bit signed integer, and Prisma rejects anything larger with a
- * validation error (HTTP 500). At 100 000 pages × the maximum 100 rows this
- * still covers 10 million alerts for one user, while `skip` stays around 10^7.
- */
-export const MAX_ALERTS_PAGE = 100_000;
+import { MAX_LIST_PAGE } from '../../../common/utils/pagination';
+
+/** Kept as a named re-export so alerts-specific tests can keep importing it. */
+export const MAX_ALERTS_PAGE = MAX_LIST_PAGE;
 
 export class ListAlertsQuery {
   @ApiPropertyOptional({ enum: SpendingAlertStatus })

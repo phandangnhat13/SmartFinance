@@ -10,7 +10,7 @@ import {
 import { E2E_API_ORIGIN, E2E_WEB_ORIGIN } from '../env.mjs';
 
 /**
- * Stage 3 layout checks at the six reference viewports. Each page must avoid
+ * Stage 3 layout checks at the eight reference viewports. Each page must avoid
  * horizontal page scroll, keep its primary content visible, and render chart
  * containers with real dimensions. The 360px pass also exercises the tab bar
  * with mouse and keyboard plus URL sync and history.
@@ -22,6 +22,8 @@ const VIEWPORTS = [
   { width: 360, height: 800 },
   { width: 390, height: 844 },
   { width: 768, height: 1024 },
+  { width: 1024, height: 768 },
+  { width: 1280, height: 800 },
   { width: 1366, height: 768 },
   { width: 1440, height: 900 },
   { width: 1920, height: 1080 },

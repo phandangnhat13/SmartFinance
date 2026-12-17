@@ -47,6 +47,7 @@ function makeSummary(overrides: Partial<AnalyticsSummaryDto> = {}): AnalyticsSum
   return {
     from: '2025-01-01',
     to: '2025-01-31',
+    currency: 'VND',
     income: '5000000.00',
     expense: '2300000.00',
     net: '2700000.00',
@@ -75,6 +76,7 @@ function makeBudget(overrides: Partial<BudgetProgressDto> = {}): BudgetProgressD
     name: 'Tổng chi tháng 1',
     categoryId: null,
     categoryName: null,
+    currency: 'VND',
     periodStart: '2025-01-01',
     periodEnd: '2025-01-31',
     limitAmount: '3000000.00',
@@ -254,6 +256,18 @@ describe('DashboardPage — overview', () => {
     const chart = screen.getByRole('region', { name: 'Xu hướng thu chi 6 tháng' });
     expect(within(chart).getByText('Thu nhập và chi tiêu 6 tháng')).toBeInTheDocument();
     expect(within(chart).getByRole('button', { name: /Hỏi AI về biểu đồ/ })).toBeInTheDocument();
+    // The chart's series is also available as a table, so the trend does not
+    // depend on colour or pointer interaction.
+    const trendTable = within(chart).getByRole('table', {
+      name: /Thu nhập và chi tiêu theo tháng/,
+    });
+    expect(
+      within(trendTable)
+        .getAllByRole('columnheader')
+        .map((cell) => cell.textContent),
+    ).toEqual(['Tháng', 'Thu nhập', 'Chi tiêu']);
+    expect(within(trendTable).getAllByRole('row')).toHaveLength(3);
+    expect(within(trendTable).getByText(/5\.000\.000/)).toBeInTheDocument();
 
     const categories = screen.getByRole('region', { name: 'Chi tiêu theo danh mục tháng này' });
     expect(within(categories).getByText('Ăn uống')).toBeInTheDocument();

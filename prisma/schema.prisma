@@ -198,6 +198,9 @@ model Transaction {
   @@unique([userId, importHash])
   @@index([userId, occurredAt(sort: Desc)])
   @@index([userId, type, occurredAt(sort: Desc)])
+  /// Every analytics query filters one currency over a date range; without it
+  /// PostgreSQL reads every transaction of the user and discards the rest.
+  @@index([userId, currency, occurredAt(sort: Desc)])
   @@index([userId, categoryId, occurredAt(sort: Desc)])
   @@index([userId, accountId, occurredAt(sort: Desc)])
   @@index([transferGroupId])
@@ -215,6 +218,10 @@ model Budget {
   periodStart       DateTime         @db.Date
   periodEnd         DateTime         @db.Date
   limitAmount       Decimal          @db.Decimal(18, 2)
+  /// The limit is denominated in this currency; spending in any other currency
+  /// never counts toward it. Fixed at creation, because changing it would
+  /// silently reinterpret every figure already shown for the budget.
+  currency          String           @default("VND") @db.VarChar(3)
   warningThresholds Int[]            @default([80, 100])
   createdAt         DateTime         @default(now())
   updatedAt         DateTime         @updatedAt
@@ -223,8 +230,9 @@ model Budget {
   category Category? @relation(fields: [categoryId], references: [id], onDelete: Restrict)
   alerts   BudgetAlert[]
 
-  @@unique([userId, scopeKey, periodStart])
+  @@unique([userId, currency, scopeKey, periodStart])
   @@index([userId, periodStart, periodEnd])
+  @@index([userId, currency, periodStart])
   @@map("budgets")
 }
 
@@ -380,6 +388,7 @@ model SpendingAlert {
 
   @@unique([userId, dedupeKey])
   @@index([userId, status, createdAt(sort: Desc)])
+  @@index([userId, status, severity, createdAt(sort: Desc)])
   @@index([userId, type, createdAt(sort: Desc)])
   @@map("spending_alerts")
 }

@@ -28,7 +28,7 @@ export class BudgetsController {
   @Get()
   @ApiOperation({ summary: 'Danh sách ngân sách của tháng kèm tiến độ' })
   async list(@CurrentUser() current: AuthenticatedUser, @Query() query: ListBudgetsQuery) {
-    const items = await this.budgetsService.list(current.id, query.month);
+    const items = await this.budgetsService.list(current.id, query);
     return { items };
   }
 

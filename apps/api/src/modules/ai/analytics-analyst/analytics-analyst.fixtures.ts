@@ -180,6 +180,7 @@ export function budgetsDto(overrides: Partial<AnalyticsBudgetsDto> = {}): Analyt
   const base = {
     categoryId: null,
     categoryName: null,
+    currency: 'VND',
     warningThreshold: 80,
     periodStart: '2026-10-01',
     periodEnd: '2026-10-31',

@@ -173,6 +173,54 @@ describe('AlertsPage — list states', () => {
     );
   });
 
+  it('renders the order returned by the API instead of re-sorting the page', async () => {
+    // The API orders the whole result set before paginating, so the page must
+    // not re-sort: doing so would only shuffle the current page and could hide
+    // a HIGH alert that lives on a later page.
+    const openHighNew = makeAlert({
+      id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+      severity: 'HIGH',
+      status: 'OPEN',
+      createdAt: '2026-10-30T04:00:00.000Z',
+      explanation: 'Mở, cao, mới hơn',
+    });
+    const openHighOld = makeAlert({
+      id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+      severity: 'HIGH',
+      status: 'OPEN',
+      createdAt: '2026-10-30T02:00:00.000Z',
+      explanation: 'Mở, cao, cũ hơn',
+    });
+    const openLow = makeAlert({
+      id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+      severity: 'LOW',
+      status: 'OPEN',
+      createdAt: '2026-10-30T05:00:00.000Z',
+      explanation: 'Mở, thấp',
+    });
+    const dismissedHigh = makeAlert({
+      id: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
+      severity: 'HIGH',
+      status: 'DISMISSED',
+      createdAt: '2026-10-30T06:00:00.000Z',
+      explanation: 'Đã bỏ qua, cao',
+    });
+    installFetch(() => json(paginated([openHighNew, openHighOld, openLow, dismissedHigh])));
+    renderPage();
+
+    const list = await screen.findByRole('list', { name: 'Danh sách cảnh báo' });
+    const items = within(list).getAllByRole('listitem');
+    const order = items.map((item) => item.textContent ?? '');
+
+    expect(order[0]).toContain('Mở, cao, mới hơn');
+    expect(order[1]).toContain('Mở, cao, cũ hơn');
+    expect(order[2]).toContain('Mở, thấp');
+    expect(order[3]).toContain('Đã bỏ qua, cao');
+    expect(
+      screen.getByText('Cảnh báo chưa xử lý và mức độ cao được xếp trước trên toàn bộ danh sách.'),
+    ).toBeInTheDocument();
+  });
+
   it('shows the API error and recovers after retrying', async () => {
     const user = userEvent.setup();
     let listCalls = 0;

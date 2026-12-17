@@ -260,7 +260,9 @@ export function fallbackRecommendations(context: AnalyticsAiContext): {
       expectedImpact: 'Giữ chi tiêu trong hạn mức đã đặt; hệ thống không tự thay đổi ngân sách.',
       keys: ['budgets_summary', 'budget_worst'],
       confidence: 'high',
-      limitations: ['Ngân sách không lưu loại tiền; hạn mức đang được hiểu theo ' + currency + '.'],
+      limitations: [
+        `Chỉ ngân sách được lập bằng ${currency} mới được tính; ngân sách loại tiền khác không được quy đổi.`,
+      ],
     });
   }
 

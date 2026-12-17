@@ -37,6 +37,11 @@ export class AlertsService {
     if (query.status) where.status = query.status;
     if (query.type) where.type = query.type;
 
+    // Ordering is part of pagination: sorting only the returned page would
+    // leave an unhandled HIGH alert stuck on page 2. The enum declaration
+    // order is OPEN, ACKNOWLEDGED, DISMISSED, MARKED_NORMAL, so `status asc`
+    // puts alerts that still need a decision first. Severity is declared
+    // LOW, MEDIUM, HIGH, so `severity desc` puts HIGH first.
     // `id` is the tie-breaker: createdAt can collide when many alerts are
     // inserted by one scan, and pagination must not repeat or skip rows.
     const [total, items] = await this.prisma.$transaction([
@@ -44,7 +49,7 @@ export class AlertsService {
       this.prisma.spendingAlert.findMany({
         where,
         select: ALERT_SELECT,
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        orderBy: [{ status: 'asc' }, { severity: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }],
         skip: (page - 1) * limit,
         take: limit,
       }),

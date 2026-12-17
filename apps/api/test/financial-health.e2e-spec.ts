@@ -450,13 +450,16 @@ describe('Financial health API (e2e)', () => {
     const byKey = Object.fromEntries(body.groups.map((group) => [group.key, group]));
     expect(body.currency).toBe('USD');
     expect(byKey['cash-flow'].score).toBeNull();
-    // Budgets carry no currency: M3b reads the limit in the requested currency,
-    // so the month's budget still applies while spending is USD-only (zero).
-    expect(byKey.budget.score).toBe(100);
+    // Budgets are denominated in their own currency: Alice's budgets are in VND
+    // and are never re-read as USD, so the USD view has no budget to score.
+    expect(byKey.budget.status).toBe('insufficient_data');
+    expect(byKey.budget.score).toBeNull();
+    expect(byKey.budget.explanation).toContain('USD');
     expect(byKey.savings.score).toBeNull();
     expect(byKey.stability.score).toBeNull();
     expect(byKey['forecast-risk'].score).toBeNull();
     expect(body.overall.status).toBe('insufficient_data');
+    expect(body.overall.availableWeight).toBe(0);
     expect(body.dataQuality.monthsWithData).toBe(0);
   });
 

@@ -30,6 +30,7 @@ function item(overrides: Partial<BudgetAnalyticsItemDto> = {}): BudgetAnalyticsI
     name: 'Tổng chi tháng 1',
     categoryId: null,
     categoryName: null,
+    currency: 'VND',
     limitAmount: '3000000.00',
     spent: '3200000.00',
     remaining: '-200000.00',
@@ -142,7 +143,7 @@ describe('AnalyticsBudgetPanel', () => {
     expect(screen.getByText(/Hạn mức đã được sử dụng hết hoặc vượt/)).toBeInTheDocument();
     expect(screen.getByText(/hạn mức sẽ hết vào khoảng 27\/01\/2025/)).toBeInTheDocument();
     expect(screen.getByText(/ngoại suy tuyến tính/)).toBeInTheDocument();
-    expect(screen.getByText(/hạn mức được đọc theo VND/)).toBeInTheDocument();
+    expect(screen.getByText(/Chỉ ngân sách được lập bằng VND/)).toBeInTheDocument();
   });
 
   it('explains why there is no exhaustion date in each case', () => {

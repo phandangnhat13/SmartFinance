@@ -10,13 +10,14 @@ import {
   Matches,
   ValidateNested,
 } from 'class-validator';
+import { CURRENCY_REGEX, toCurrencyCode } from '../../../../common/utils/currency';
 
 /** One currency per request; the AI layer never mixes currencies. */
 class SavingsAiQueryDto {
   @ApiPropertyOptional({ example: 'VND', description: 'Mã tiền tệ 3 ký tự' })
   @IsOptional()
-  @Transform(({ value }) => (typeof value === 'string' ? value.trim().toUpperCase() : value))
-  @Matches(/^[A-Z]{3}$/, { message: 'currency phải là mã 3 ký tự, ví dụ VND' })
+  @Transform(toCurrencyCode)
+  @Matches(CURRENCY_REGEX, { message: 'currency phải là mã 3 ký tự, ví dụ VND' })
   currency?: string;
 }
 

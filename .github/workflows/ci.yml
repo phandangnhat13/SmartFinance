@@ -176,6 +176,13 @@ jobs:
 
       - uses: docker/setup-buildx-action@v3
 
+      - name: Validate docker-compose.yml
+        # Catches undefined variables, bad YAML and a missing required secret
+        # without starting any container.
+        run: docker compose config -q
+        env:
+          JWT_SECRET: ci-only-compose-secret-at-least-32-characters-long
+
       - name: Build API image
         uses: docker/build-push-action@v6
         with:

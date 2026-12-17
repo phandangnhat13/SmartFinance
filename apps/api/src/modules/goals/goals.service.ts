@@ -181,6 +181,10 @@ export class GoalsService {
   ): Promise<GoalDto> {
     const context = await this.getContext(userId);
     const updated = await this.prisma.$transaction(async (tx) => {
+      // Serialize contributions for one goal. Without the row lock two
+      // simultaneous payments both read the same saved total, both pass the
+      // target check and the goal ends above its target.
+      await this.lockGoal(tx, userId, goalId);
       const goal = await this.getOwnedOrThrow(userId, goalId, tx);
       if (goal.status !== 'ACTIVE') {
         throw new BadRequestException('Chỉ mục tiêu đang thực hiện mới có thể ghi nhận khoản góp');
@@ -220,6 +224,7 @@ export class GoalsService {
   ): Promise<GoalDto> {
     const context = await this.getContext(userId);
     const updated = await this.prisma.$transaction(async (tx) => {
+      await this.lockGoal(tx, userId, goalId);
       const goal = await this.getOwnedOrThrow(userId, goalId, tx);
       if (goal.status === 'ARCHIVED') {
         throw new BadRequestException('Mục tiêu đã lưu trữ, không thể sửa khoản góp');
@@ -263,6 +268,7 @@ export class GoalsService {
   ): Promise<GoalDto> {
     const context = await this.getContext(userId);
     const updated = await this.prisma.$transaction(async (tx) => {
+      await this.lockGoal(tx, userId, goalId);
       const goal = await this.getOwnedOrThrow(userId, goalId, tx);
       if (goal.status === 'ARCHIVED') {
         throw new BadRequestException('Mục tiêu đã lưu trữ, không thể xóa khoản góp');
@@ -278,6 +284,19 @@ export class GoalsService {
       return this.getOwnedOrThrow(userId, goalId, tx);
     });
     return toGoalDto(updated, context);
+  }
+
+  /**
+   * Takes a row-level lock on the owned goal for the rest of the transaction.
+   * `FOR UPDATE` only matches an owned row, so a foreign id still ends in the
+   * normal not-found path when the goal is read immediately afterwards.
+   */
+  private async lockGoal(tx: Tx, userId: string, goalId: string): Promise<void> {
+    await tx.$queryRaw`
+      SELECT id FROM savings_goals
+      WHERE id = ${goalId}::uuid AND "userId" = ${userId}::uuid
+      FOR UPDATE
+    `;
   }
 
   private async getContext(userId: string): Promise<ServiceContext> {

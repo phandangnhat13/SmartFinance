@@ -10,6 +10,7 @@ import type {
 import { AppModule } from '../src/app.module';
 import { configureApp } from '../src/app.setup';
 import { PrismaService } from '../src/common/prisma/prisma.service';
+import { MAX_LIST_PAGE } from '../src/common/utils/pagination';
 import { ACCESS_TOKEN_COOKIE } from '../src/common/guards/jwt-auth.guard';
 import { AuthService } from '../src/modules/auth/auth.service';
 import { AnalyticsAnalystService } from '../src/modules/ai/analytics-analyst/analytics-analyst.service';
@@ -201,6 +202,20 @@ describe('AI conversations API (e2e)', () => {
     expect(savingsPrompt.history).toHaveLength(2);
   });
 
+  it('answers about the month the page was showing instead of always using today', async () => {
+    const conversation = await createConversation(alice.agent, { assistantType: 'ANALYTICS' });
+    await alice.agent
+      .post(`/api/v1/ai/conversations/${conversation.id}/messages`)
+      .send({ content: 'Tóm tắt tình hình tháng này', month: '2024-03', currency: 'VND' })
+      .expect(200);
+
+    const context = lastPrompt().context as {
+      overview: { periodFrom: string; periodTo: string };
+    };
+    expect(context.overview.periodFrom).toBe('2024-03-01');
+    expect(context.overview.periodTo).toBe('2024-03-31');
+  });
+
   it('caps model context at the six most recent turns', async () => {
     const conversation = await createConversation(alice.agent, { assistantType: 'ANALYTICS' });
     const base = Date.now();
@@ -276,6 +291,20 @@ describe('AI conversations API (e2e)', () => {
     expect(olderPage.items.map((item) => item.content)).toEqual(
       Array.from({ length: 5 }, (_, index) => `tin ${index}`),
     );
+  });
+
+  it('rejects page numbers beyond the documented bound instead of overwhelming OFFSET', async () => {
+    const conversation = await createConversation(alice.agent, { assistantType: 'ANALYTICS' });
+    const paths = [
+      '/api/v1/ai/conversations',
+      `/api/v1/ai/conversations/${conversation.id}/messages`,
+    ];
+    for (const path of paths) {
+      await alice.agent.get(`${path}?page=0`).expect(400);
+      await alice.agent.get(`${path}?page=1.5`).expect(400);
+      await alice.agent.get(`${path}?page=${MAX_LIST_PAGE + 1}`).expect(400);
+      await alice.agent.get(`${path}?page=1000000000000000000`).expect(400);
+    }
   });
 
   it('never exposes another account’s conversation (IDOR)', async () => {

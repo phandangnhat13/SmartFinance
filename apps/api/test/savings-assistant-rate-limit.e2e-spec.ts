@@ -6,6 +6,7 @@ import { AppModule } from '../src/app.module';
 import { configureApp } from '../src/app.setup';
 import { ACCESS_TOKEN_COOKIE } from '../src/common/guards/jwt-auth.guard';
 import { AuthService } from '../src/modules/auth/auth.service';
+import { DISABLED_LLM, LLM_PROVIDER } from '../src/modules/ai/llm/llm.types';
 
 async function createSession(
   application: NestExpressApplication,
@@ -27,7 +28,12 @@ describe('AI savings assistant rate limit (e2e)', () => {
   it('answers 429 once the per-minute explain budget is spent', async () => {
     // A separate app instance keeps its throttler counters away from the other
     // suite, so the first request over the limit is the first blocked one.
-    const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
+    // The LLM is disabled here: this suite measures the guard, not the model,
+    // and a developer's local key must never be spent by a test run.
+    const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(LLM_PROVIDER)
+      .useValue(DISABLED_LLM)
+      .compile();
     const app = moduleRef.createNestApplication<NestExpressApplication>({ bodyParser: false });
     configureApp(app);
     await app.init();

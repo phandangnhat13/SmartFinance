@@ -225,6 +225,39 @@ test('shows the month overview, category comparison and previous-month state', a
   await expect(statCard('Chi tiêu')).toContainText(/1\.000\.000/);
 });
 
+test('highlights the month findings and links each one to the page that can act', async () => {
+  const { year, month } = hcmYearMonth();
+  const monthNumber = String(month).padStart(2, '0');
+  const previousMonth = new Date(Date.UTC(year, month - 2, 1));
+  const previousLabel = `${String(previousMonth.getUTCMonth() + 1).padStart(
+    2,
+    '0',
+  )}/${previousMonth.getUTCFullYear()}`;
+
+  await page.goto('/insights');
+  const region = page.getByRole('region', { name: 'Điều đáng chú ý' });
+  await expect(region).toBeVisible();
+  await expect(region.getByText('Giữ lại 60.0% thu nhập trong tháng')).toBeVisible();
+  await expect(
+    region.getByText(`Chi tiêu tăng 100.0% so với tháng ${previousLabel}`),
+  ).toBeVisible();
+  await expect(region.getByText('Ăn uống tăng 100.0% so với tháng trước')).toBeVisible();
+
+  await expect(region.getByRole('link', { name: 'Xem mục tiêu' })).toHaveAttribute(
+    'href',
+    '/goals',
+  );
+  await expect(region.getByRole('link', { name: 'Xem giao dịch' })).toHaveAttribute(
+    'href',
+    '/transactions',
+  );
+  await expect(region.getByRole('link', { name: 'Xem ngân sách' })).toHaveAttribute(
+    'href',
+    '/budgets',
+  );
+  await expect(page.getByText(/Kỳ phân tích:/)).toContainText(`01/${monthNumber}/${year}`);
+});
+
 test('switches currency without mixing VND and USD', async () => {
   await page.goto('/insights');
   await expect(page.getByRole('heading', { name: 'Phân tích tài chính' })).toBeVisible();

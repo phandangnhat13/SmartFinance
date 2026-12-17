@@ -3,6 +3,7 @@ import {
   describeAiChatContext,
   isAiChatDraftRelated,
   normalizeAiChatContext,
+  wholeMonthAnchor,
 } from './ai-chat-context';
 
 describe('normalizeAiChatContext', () => {
@@ -106,6 +107,21 @@ describe('describeAiChatContext', () => {
       detail: '',
     });
     expect(describeAiChatContext({}).focus).toBe('Trang hiện tại');
+  });
+});
+
+describe('wholeMonthAnchor', () => {
+  it('returns the month only for a complete calendar month', () => {
+    expect(wholeMonthAnchor({ from: '2026-10-01', to: '2026-10-31' })).toBe('2026-10');
+    expect(wholeMonthAnchor({ from: '2026-02-01', to: '2026-02-28' })).toBe('2026-02');
+    expect(wholeMonthAnchor({ from: '2024-02-01', to: '2024-02-29' })).toBe('2024-02');
+  });
+
+  it('refuses partial ranges so the answer is not silently relabelled', () => {
+    expect(wholeMonthAnchor({ from: '2026-10-02', to: '2026-10-31' })).toBeUndefined();
+    expect(wholeMonthAnchor({ from: '2026-10-01', to: '2026-10-30' })).toBeUndefined();
+    expect(wholeMonthAnchor({ from: '2026-01-01', to: '2026-03-31' })).toBeUndefined();
+    expect(wholeMonthAnchor(undefined)).toBeUndefined();
   });
 });
 

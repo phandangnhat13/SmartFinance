@@ -6,7 +6,15 @@ import type {
   TransactionDto,
   TransactionType,
 } from '@smart-finance/shared-types';
-import { ArrowLeftRight, Download, Pencil, Plus, SlidersHorizontal, Trash2 } from 'lucide-react';
+import {
+  ArrowLeftRight,
+  Download,
+  Pencil,
+  Plus,
+  Search,
+  SlidersHorizontal,
+  Trash2,
+} from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -22,6 +30,7 @@ import {
 } from '../components/ui';
 import { useAuth } from '../context/AuthContext';
 import { api, downloadFile, errorMessage } from '../lib/api';
+import { currentMonthRange, todayInTimeZone } from '../lib/date';
 import { transactionsCategory, transactionsTypes } from '../lib/explanations';
 import { formatDateOnly, formatDateTime, formatMoney } from '../lib/format';
 import { useMediaQuery } from '../lib/useMediaQuery';
@@ -34,6 +43,13 @@ const TYPE_LABELS: Record<TransactionType, string> = {
   TRANSFER: 'Chuyển tiền',
 };
 
+/** A labelled badge carries the type, so colour is never the only signal. */
+const TYPE_TONES: Record<TransactionType, 'emerald' | 'rose' | 'sky'> = {
+  INCOME: 'emerald',
+  EXPENSE: 'rose',
+  TRANSFER: 'sky',
+};
+
 function amountTone(type: TransactionType): string {
   if (type === 'INCOME') return 'text-income';
   if (type === 'EXPENSE') return 'text-expense';
@@ -44,6 +60,47 @@ function amountPrefix(type: TransactionType): string {
   if (type === 'INCOME') return '+';
   if (type === 'EXPENSE') return '−';
   return '';
+}
+
+function TypeBadge({ type }: { type: TransactionType }) {
+  return <Badge tone={TYPE_TONES[type]}>{TYPE_LABELS[type]}</Badge>;
+}
+
+type QuickRange = 'thisMonth' | 'lastMonth' | 'last30';
+
+const QUICK_RANGES: { key: QuickRange; label: string }[] = [
+  { key: 'thisMonth', label: 'Tháng này' },
+  { key: 'lastMonth', label: 'Tháng trước' },
+  { key: 'last30', label: '30 ngày qua' },
+];
+
+function pad2(value: number): string {
+  return String(value).padStart(2, '0');
+}
+
+/** Calendar ranges for the quick filter chips, in the user's timezone. */
+function resolveQuickRange(range: QuickRange, timezone: string): { from: string; to: string } {
+  if (range === 'thisMonth') {
+    const { from, to } = currentMonthRange(timezone);
+    return { from, to };
+  }
+  const today = todayInTimeZone(timezone);
+  const [year, month, day] = today.split('-').map(Number);
+  if (range === 'lastMonth') {
+    const start = new Date(Date.UTC(year!, month! - 2, 1));
+    const startYear = start.getUTCFullYear();
+    const startMonth = start.getUTCMonth() + 1;
+    const lastDay = new Date(Date.UTC(startYear, startMonth, 0)).getUTCDate();
+    return {
+      from: `${startYear}-${pad2(startMonth)}-01`,
+      to: `${startYear}-${pad2(startMonth)}-${pad2(lastDay)}`,
+    };
+  }
+  const start = new Date(Date.UTC(year!, month! - 1, day! - 29));
+  return {
+    from: `${start.getUTCFullYear()}-${pad2(start.getUTCMonth() + 1)}-${pad2(start.getUTCDate())}`,
+    to: today,
+  };
 }
 
 /** Edit/delete controls shared by the desktop table and the mobile cards. */
@@ -153,6 +210,13 @@ export function TransactionsPage() {
     setPage(1);
   }
 
+  function applyQuickRange(range: QuickRange) {
+    const resolved = resolveQuickRange(range, timezone);
+    setFrom(resolved.from);
+    setTo(resolved.to);
+    setPage(1);
+  }
+
   async function confirmDelete() {
     if (!pendingDelete) return;
     try {
@@ -177,6 +241,7 @@ export function TransactionsPage() {
     accountId ? `Tài khoản: ${accountLabel ?? 'đã chọn'}` : null,
     categoryId ? `Danh mục: ${categoryLabel ?? 'đã chọn'}` : null,
   ].filter((value): value is string => value !== null);
+  const advancedFilterCount = [from, to, accountId, categoryId].filter(Boolean).length;
 
   return (
     <div>
@@ -203,30 +268,51 @@ export function TransactionsPage() {
       />
 
       <section className="filter-bar" aria-label="Bộ lọc giao dịch">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0">
-            <h2 className="section-title">Bộ lọc</h2>
-            {activeFilters.length === 0 ? (
-              <p className="mt-1 text-sm text-ink-muted">Đang hiển thị tất cả giao dịch.</p>
-            ) : (
-              <ul className="mt-1.5 flex flex-wrap gap-1.5" aria-label="Bộ lọc đang áp dụng">
-                {activeFilters.map((filter) => (
-                  <li
-                    key={filter}
-                    className="rounded-full bg-brand-soft px-2.5 py-0.5 text-xs font-medium text-brand-hover"
-                  >
-                    {filter}
-                  </li>
-                ))}
-              </ul>
-            )}
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+          <div className="min-w-0 flex-1">
+            <label className="label" htmlFor="filterSearch">
+              Tìm kiếm
+            </label>
+            <div className="relative">
+              <Search
+                className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted"
+                aria-hidden
+              />
+              <input
+                id="filterSearch"
+                className="input pl-9"
+                placeholder="Tìm theo mô tả..."
+                value={search}
+                onChange={(event) => {
+                  setSearch(event.target.value);
+                  setPage(1);
+                }}
+              />
+            </div>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {activeFilters.length > 0 ? (
-              <button type="button" className="btn-ghost btn-sm" onClick={resetFilters}>
-                Xoá bộ lọc
-              </button>
-            ) : null}
+          <div className="sm:w-44">
+            <span className="flex items-center gap-1.5">
+              <label className="label" htmlFor="filterType">
+                Loại
+              </label>
+              <HelpTip label="Loại giao dịch" explanation={transactionsTypes} />
+            </span>
+            <select
+              id="filterType"
+              className="input"
+              value={type}
+              onChange={(event) => {
+                setType(event.target.value as TransactionType | '');
+                setPage(1);
+              }}
+            >
+              <option value="">Tất cả</option>
+              <option value="INCOME">Thu nhập</option>
+              <option value="EXPENSE">Chi tiêu</option>
+              <option value="TRANSFER">Chuyển tiền</option>
+            </select>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 sm:pb-0.5">
             <button
               type="button"
               className="btn-secondary btn-sm"
@@ -235,54 +321,37 @@ export function TransactionsPage() {
               onClick={() => setFiltersOpen((value) => !value)}
             >
               <SlidersHorizontal className="h-4 w-4" aria-hidden />
-              {filtersOpen ? 'Thu gọn bộ lọc' : 'Chỉnh sửa bộ lọc'}
+              Bộ lọc khác
+              {advancedFilterCount > 0 ? (
+                <span className="rounded-full bg-brand-soft px-1.5 text-xs font-semibold text-brand-hover">
+                  {advancedFilterCount}
+                </span>
+              ) : null}
             </button>
+            {activeFilters.length > 0 ? (
+              <button type="button" className="btn-ghost btn-sm" onClick={resetFilters}>
+                Xoá bộ lọc
+              </button>
+            ) : null}
           </div>
         </div>
 
         {filtersOpen ? (
-          <div
-            id="transaction-filters"
-            className="mt-4 grid gap-3 border-t border-line pt-4 sm:grid-cols-2 lg:grid-cols-3"
-          >
-            <div>
-              <label className="label" htmlFor="filterSearch">
-                Tìm kiếm
-              </label>
-              <input
-                id="filterSearch"
-                className="input"
-                placeholder="Mô tả..."
-                value={search}
-                onChange={(event) => {
-                  setSearch(event.target.value);
-                  setPage(1);
-                }}
-              />
+          <div id="transaction-filters" className="mt-4 space-y-3 border-t border-line pt-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-medium text-ink-muted">Khoảng thời gian:</span>
+              {QUICK_RANGES.map((range) => (
+                <button
+                  key={range.key}
+                  type="button"
+                  className="rounded-full border border-line-strong bg-surface px-2.5 py-1 text-xs font-medium text-ink-secondary hover:border-brand/40 hover:text-brand-hover"
+                  onClick={() => applyQuickRange(range.key)}
+                >
+                  {range.label}
+                </button>
+              ))}
             </div>
-            <div>
-              <span className="flex items-center gap-1.5">
-                <label className="label" htmlFor="filterType">
-                  Loại
-                </label>
-                <HelpTip label="Loại giao dịch" explanation={transactionsTypes} />
-              </span>
-              <select
-                id="filterType"
-                className="input"
-                value={type}
-                onChange={(event) => {
-                  setType(event.target.value as TransactionType | '');
-                  setPage(1);
-                }}
-              >
-                <option value="">Tất cả</option>
-                <option value="INCOME">Thu nhập</option>
-                <option value="EXPENSE">Chi tiêu</option>
-                <option value="TRANSFER">Chuyển tiền</option>
-              </select>
-            </div>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
               <div>
                 <label className="label" htmlFor="filterFrom">
                   Từ ngày
@@ -313,54 +382,71 @@ export function TransactionsPage() {
                   }}
                 />
               </div>
-            </div>
-            <div>
-              <label className="label" htmlFor="filterAccount">
-                Tài khoản
-              </label>
-              <select
-                id="filterAccount"
-                className="input"
-                value={accountId}
-                onChange={(event) => {
-                  setAccountId(event.target.value);
-                  setPage(1);
-                }}
-              >
-                <option value="">Tất cả</option>
-                {accountsQuery.data?.items.map((account) => (
-                  <option key={account.id} value={account.id}>
-                    {account.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <span className="flex items-center gap-1.5">
-                <label className="label" htmlFor="filterCategory">
-                  Danh mục
+              <div>
+                <label className="label" htmlFor="filterAccount">
+                  Tài khoản
                 </label>
-                <HelpTip label="Danh mục giao dịch" explanation={transactionsCategory} />
-              </span>
-              <select
-                id="filterCategory"
-                className="input"
-                value={categoryId}
-                onChange={(event) => {
-                  setCategoryId(event.target.value);
-                  setPage(1);
-                }}
-              >
-                <option value="">Tất cả</option>
-                {categoryOptions.map((category) => (
-                  <option key={category.id} value={category.id}>
-                    {category.name}
-                  </option>
-                ))}
-              </select>
+                <select
+                  id="filterAccount"
+                  className="input"
+                  value={accountId}
+                  onChange={(event) => {
+                    setAccountId(event.target.value);
+                    setPage(1);
+                  }}
+                >
+                  <option value="">Tất cả</option>
+                  {accountsQuery.data?.items.map((account) => (
+                    <option key={account.id} value={account.id}>
+                      {account.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <span className="flex items-center gap-1.5">
+                  <label className="label" htmlFor="filterCategory">
+                    Danh mục
+                  </label>
+                  <HelpTip label="Danh mục giao dịch" explanation={transactionsCategory} />
+                </span>
+                <select
+                  id="filterCategory"
+                  className="input"
+                  value={categoryId}
+                  onChange={(event) => {
+                    setCategoryId(event.target.value);
+                    setPage(1);
+                  }}
+                >
+                  <option value="">Tất cả</option>
+                  {categoryOptions.map((category) => (
+                    <option key={category.id} value={category.id}>
+                      {category.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
           </div>
         ) : null}
+
+        <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-line pt-3">
+          {activeFilters.length === 0 ? (
+            <p className="text-xs text-ink-muted">Đang hiển thị tất cả giao dịch.</p>
+          ) : (
+            <ul className="flex flex-wrap gap-1.5" aria-label="Bộ lọc đang áp dụng">
+              {activeFilters.map((filter) => (
+                <li
+                  key={filter}
+                  className="rounded-full bg-brand-soft px-2.5 py-0.5 text-xs font-medium text-brand-hover"
+                >
+                  {filter}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       </section>
 
       {actionError ? (
@@ -421,9 +507,14 @@ export function TransactionsPage() {
                         {formatDateTime(transaction.occurredAt, timezone)}
                       </td>
                       <td className="px-4 py-3">
-                        <p className="font-medium text-ink">{transaction.description}</p>
+                        <div className="flex items-center gap-2">
+                          <TypeBadge type={transaction.type} />
+                          <p className="min-w-0 truncate font-medium text-ink">
+                            {transaction.description}
+                          </p>
+                        </div>
                         {transaction.note ? (
-                          <p className="text-xs text-ink-muted">{transaction.note}</p>
+                          <p className="mt-0.5 text-xs text-ink-muted">{transaction.note}</p>
                         ) : null}
                       </td>
                       <td className="px-4 py-3">
@@ -459,9 +550,12 @@ export function TransactionsPage() {
                 <li key={transaction.id} className="p-4">
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0 flex-1">
-                      <p className="truncate font-medium text-ink">{transaction.description}</p>
-                      <p className="mt-0.5 text-xs text-ink-muted">
-                        {formatDateTime(transaction.occurredAt, timezone)}
+                      <div className="flex flex-wrap items-center gap-2 text-xs text-ink-muted">
+                        <TypeBadge type={transaction.type} />
+                        <span>{formatDateTime(transaction.occurredAt, timezone)}</span>
+                      </div>
+                      <p className="mt-1 truncate font-medium text-ink">
+                        {transaction.description}
                       </p>
                       <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs text-ink-secondary">
                         <CategoryCell transaction={transaction} />

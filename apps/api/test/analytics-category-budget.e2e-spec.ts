@@ -77,6 +77,7 @@ interface BudgetItem {
   name: string;
   categoryId: string | null;
   categoryName: string | null;
+  currency: string;
   limitAmount: string;
   spent: string;
   remaining: string;
@@ -209,6 +210,7 @@ describe('Category & budget analytics API (e2e)', () => {
     categoryId: string | null;
     month: string;
     limitAmount: string;
+    currency?: string;
     warningThresholds?: number[];
   }) {
     const period = resolveMonthPeriod(input.month, TZ);
@@ -218,6 +220,7 @@ describe('Category & budget analytics API (e2e)', () => {
         name: input.name,
         scopeKey: input.scopeKey,
         categoryId: input.categoryId,
+        currency: input.currency ?? 'VND',
         periodStart: period.periodStart,
         periodEnd: period.periodEnd,
         limitAmount: new Prisma.Decimal(input.limitAmount),
@@ -430,6 +433,16 @@ describe('Category & budget analytics API (e2e)', () => {
       categoryId: alice.transportCategoryId,
       month: '2024-03',
       limitAmount: '2000000.00',
+    });
+    // A limit stored in USD: its spending must only ever count USD transactions.
+    await budget({
+      userId: alice.id,
+      name: 'Ăn uống USD tháng 3',
+      scopeKey: alice.foodCategoryId,
+      categoryId: alice.foodCategoryId,
+      month: '2024-03',
+      currency: 'USD',
+      limitAmount: '500.00',
     });
     await budget({
       userId: alice.id,
@@ -789,20 +802,40 @@ describe('Category & budget analytics API (e2e)', () => {
     });
   });
 
-  it('scopes budget spending to the requested currency', async () => {
+  it('scopes budget spending to the budget currency', async () => {
     const response = await alice.agent
       .get('/api/v1/analytics/budgets?month=2024-03&currency=USD')
       .expect(200);
     const body = response.body as BudgetsBody;
 
     expect(body.currency).toBe('USD');
-    expect(body.items.find((item) => item.name === 'Tổng chi tháng 3')!.spent).toBe('100.00');
-    expect(body.items.find((item) => item.categoryId === alice.foodCategoryId)!.spent).toBe(
-      '100.00',
-    );
-    // A VND-only category has no USD spending at all.
-    expect(body.items.find((item) => item.categoryId === alice.transportCategoryId)!.spent).toBe(
-      '0.00',
+    // VND budgets are not part of a USD view: their limit is in another currency.
+    expect(body.summary.budgetCount).toBe(1);
+    expect(body.items.find((item) => item.name === 'Tổng chi tháng 3')).toBeUndefined();
+
+    const usd = body.items.find((item) => item.name === 'Ăn uống USD tháng 3')!;
+    expect(usd).toMatchObject({
+      currency: 'USD',
+      limitAmount: '500.00',
+      // Only the 100.00 USD expense counts; the 2,000,000.00 VND one never does.
+      spent: '100.00',
+      remaining: '400.00',
+      usagePercent: 20,
+      transactionCount: 1,
+      status: 'COMPLETED',
+    });
+
+    // The VND view still reports the VND spending and its own budgets.
+    const vnd = (await alice.agent.get('/api/v1/analytics/budgets?month=2024-03').expect(200))
+      .body as BudgetsBody;
+    expect(vnd.currency).toBe('VND');
+    expect(vnd.summary.budgetCount).toBe(5);
+    expect(vnd.items.find((item) => item.name === 'Tổng chi tháng 3')).toMatchObject({
+      currency: 'VND',
+      spent: '4000000.00',
+    });
+    expect(vnd.items.find((item) => item.categoryId === alice.transportCategoryId)!.spent).toBe(
+      '1000000.00',
     );
   });
 

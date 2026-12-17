@@ -169,6 +169,11 @@ export function AlertsPage() {
 
   const result = alertsQuery.data;
 
+  // Ordering is applied by the API before pagination, so this page must render
+  // the items exactly as returned. Sorting again here would only reorder the
+  // current page and leave a HIGH alert on a later page.
+  const items = alertsQuery.data?.items ?? [];
+
   // A status change can empty the last page (for example when filtering by
   // "OPEN"); step back instead of showing an empty page that still claims to
   // have results.
@@ -347,8 +352,11 @@ export function AlertsPage() {
               }}
             />
           </div>
+          <p className="mb-2 text-xs text-ink-muted">
+            Cảnh báo chưa xử lý và mức độ cao được xếp trước trên toàn bộ danh sách.
+          </p>
           <ul className="space-y-3" aria-label="Danh sách cảnh báo">
-            {result?.items.map((alert) => (
+            {items.map((alert) => (
               <li
                 key={alert.id}
                 className={cn(
@@ -369,7 +377,8 @@ export function AlertsPage() {
                         {`Trạng thái: ${ALERT_STATUS_LABELS[alert.status]}`}
                       </Badge>
                     </div>
-                    <p className="mt-2 line-clamp-2 break-words text-sm text-ink-secondary">
+                    <p className="mt-2 break-words text-sm text-ink-secondary">
+                      <span className="font-medium">Vì sao: </span>
                       {alert.explanation}
                     </p>
                     <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-ink-muted">

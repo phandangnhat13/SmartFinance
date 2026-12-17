@@ -6,12 +6,14 @@ import type { SuperAgentTest } from 'supertest';
 import { AppModule } from '../src/app.module';
 import { configureApp } from '../src/app.setup';
 import { PrismaService } from '../src/common/prisma/prisma.service';
+import { MAX_LIST_PAGE } from '../src/common/utils/pagination';
 import { buildFeedbackExport } from '../src/modules/ai/feedback-export';
 
 interface AccountBody {
   id: string;
   name: string;
   balance: string;
+  currency: string;
 }
 
 interface TransactionBody {
@@ -134,6 +136,24 @@ describe('Smart Finance API (e2e)', () => {
     state.bankAccountId = bank.body.account.id as string;
   });
 
+  it('creates an account in the user’s default currency when none is given', async () => {
+    // Lowercase input is normalized once, at the DTO boundary.
+    const profile = await agent
+      .patch('/api/v1/users/me')
+      .send({ defaultCurrency: 'usd' })
+      .expect(200);
+    expect(profile.body.user.defaultCurrency).toBe('USD');
+    try {
+      const created = await agent
+        .post('/api/v1/accounts')
+        .send({ name: 'Ví USD', type: 'CASH' })
+        .expect(201);
+      expect(created.body.account.currency).toBe('USD');
+    } finally {
+      await agent.patch('/api/v1/users/me').send({ defaultCurrency: 'VND' }).expect(200);
+    }
+  });
+
   it('resolves system categories for transactions', async () => {
     const response = await agent.get('/api/v1/categories?type=EXPENSE').expect(200);
     const categories = response.body.items as { id: string; slug: string | null }[];
@@ -181,6 +201,19 @@ describe('Smart Finance API (e2e)', () => {
       (account) => account.id === state.cashAccountId,
     );
     expect(cash?.balance).toBe('1400000.00');
+  });
+
+  it('refuses to change the currency of an account that already has transactions', async () => {
+    await agent
+      .patch(`/api/v1/accounts/${state.cashAccountId}`)
+      .send({ currency: 'USD' })
+      .expect(400);
+
+    const accounts = await agent.get('/api/v1/accounts').expect(200);
+    const cash = (accounts.body.items as AccountBody[]).find(
+      (account) => account.id === state.cashAccountId,
+    );
+    expect(cash?.currency).toBe('VND');
   });
 
   it('rejects invalid money and mismatched category types', async () => {
@@ -232,6 +265,29 @@ describe('Smart Finance API (e2e)', () => {
     );
     expect(balances.get(state.cashAccountId)).toBe('1200000.00');
     expect(balances.get(state.bankAccountId)).toBe('200000.00');
+  });
+
+  it('sorts and paginates the transaction list on the server', async () => {
+    const query = 'from=2026-10-01&to=2026-10-31&limit=2';
+    const firstPage = await agent.get(`/api/v1/transactions?${query}&page=1`).expect(200);
+    expect(firstPage.body).toMatchObject({ page: 1, limit: 2 });
+    expect(firstPage.body.items).toHaveLength(2);
+
+    // The server orders before slicing: the client never re-sorts a page.
+    const firstTimes = (firstPage.body.items as TransactionBody[]).map((item) => item.occurredAt);
+    expect([...firstTimes].sort().reverse()).toEqual(firstTimes);
+
+    const secondPage = await agent.get(`/api/v1/transactions?${query}&page=2`).expect(200);
+    const firstIds = (firstPage.body.items as TransactionBody[]).map((item) => item.id);
+    for (const item of secondPage.body.items as TransactionBody[]) {
+      expect(firstIds).not.toContain(item.id);
+    }
+
+    // Out-of-range pages are validation errors, never Prisma OFFSET overflows.
+    await agent.get('/api/v1/transactions?page=0').expect(400);
+    await agent.get('/api/v1/transactions?page=1.5').expect(400);
+    await agent.get(`/api/v1/transactions?page=${MAX_LIST_PAGE + 1}`).expect(400);
+    await agent.get('/api/v1/transactions?page=1000000000000000000').expect(400);
   });
 
   it('excludes transfers from income and expense analytics', async () => {

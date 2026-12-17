@@ -1,5 +1,7 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
+import { Transform } from 'class-transformer';
 import { IsBoolean, IsOptional, IsString, Length, Matches } from 'class-validator';
+import { CURRENCY_REGEX, toCurrencyCode } from '../../../common/utils/currency';
 
 export class UpdateProfileDto {
   @ApiPropertyOptional({ example: 'Nguyễn Văn An' })
@@ -16,7 +18,8 @@ export class UpdateProfileDto {
 
   @ApiPropertyOptional({ example: 'VND' })
   @IsOptional()
-  @Matches(/^[A-Z]{3}$/, { message: 'Tiền tệ phải là mã 3 ký tự, ví dụ VND' })
+  @Transform(toCurrencyCode)
+  @Matches(CURRENCY_REGEX, { message: 'Tiền tệ phải là mã 3 ký tự, ví dụ VND' })
   defaultCurrency?: string;
 
   @ApiPropertyOptional({

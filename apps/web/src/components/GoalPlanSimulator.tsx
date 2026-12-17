@@ -229,6 +229,7 @@ export function GoalPlanSimulator({
       <div className="flex flex-wrap items-center gap-2">
         <Wand2 className="h-4 w-4 text-info" aria-hidden />
         <h3 className="text-sm font-semibold text-ink">Mô phỏng kế hoạch</h3>
+        <Badge tone="slate">Chỉ xem trước</Badge>
         <ExplainButton
           explanation={goalsSimulation}
           label="Cách hoạt động"

@@ -246,7 +246,7 @@ export function ExplainButton({
         onClick={() => setOpen(true)}
         className={cn(
           variant === 'link'
-            ? 'inline-flex items-center gap-1 text-xs font-medium text-brand hover:text-brand-hover hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/50'
+            ? 'inline-flex items-center gap-1 text-xs font-medium text-brand hover:text-brand-hover hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand'
             : 'btn-ghost btn-sm',
           className,
         )}

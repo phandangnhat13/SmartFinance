@@ -1,6 +1,8 @@
 import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
 import { IsBoolean, IsEnum, IsOptional, IsString, Length, Matches } from 'class-validator';
 import { AccountType } from '@prisma/client';
+import { Transform } from 'class-transformer';
+import { CURRENCY_REGEX, toCurrencyCode } from '../../../common/utils/currency';
 import { MONEY_REGEX } from '../../../common/utils/money';
 
 export class CreateAccountDto {
@@ -18,9 +20,10 @@ export class CreateAccountDto {
   @Matches(MONEY_REGEX, { message: 'Số dư ban đầu không hợp lệ (tối đa 2 chữ số thập phân)' })
   initialBalance?: string;
 
-  @ApiPropertyOptional({ example: 'VND' })
+  @ApiPropertyOptional({ example: 'VND', description: 'Mặc định theo tiền tệ của người dùng' })
   @IsOptional()
-  @Matches(/^[A-Z]{3}$/, { message: 'Tiền tệ phải là mã 3 ký tự, ví dụ VND' })
+  @Transform(toCurrencyCode)
+  @Matches(CURRENCY_REGEX, { message: 'Tiền tệ phải là mã 3 ký tự, ví dụ VND' })
   currency?: string;
 }
 

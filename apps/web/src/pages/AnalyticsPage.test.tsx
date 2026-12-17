@@ -420,6 +420,7 @@ function makeBudgets(overrides: Partial<AnalyticsBudgetsDto> = {}): AnalyticsBud
         name: 'Tổng chi tháng 1',
         categoryId: null,
         categoryName: null,
+        currency: 'VND',
         limitAmount: '3000000.00',
         spent: '3200000.00',
         remaining: '-200000.00',
@@ -444,6 +445,7 @@ function makeBudgets(overrides: Partial<AnalyticsBudgetsDto> = {}): AnalyticsBud
         name: 'Ăn uống tháng 1',
         categoryId: 'food',
         categoryName: 'Ăn uống',
+        currency: 'VND',
         limitAmount: '2000000.00',
         spent: '1500000.00',
         remaining: '500000.00',
@@ -1077,7 +1079,7 @@ describe('AnalyticsPage — categories and budgets', () => {
     expect(screen.getByText('Trong mức')).toBeInTheDocument();
     expect(screen.getByText(/Hạn mức đã được sử dụng hết hoặc vượt/)).toBeInTheDocument();
     expect(screen.getByText(/hạn mức sẽ hết vào khoảng 27\/01\/2025/)).toBeInTheDocument();
-    expect(screen.getByText(/hạn mức được đọc theo VND/i)).toBeInTheDocument();
+    expect(screen.getByText(/Chỉ ngân sách được lập bằng VND/i)).toBeInTheDocument();
   });
 
   it('switches between expense and income categories', async () => {

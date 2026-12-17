@@ -184,35 +184,44 @@ export function DashboardPage() {
   const month = currentMonthRange(timezone);
   const trendRange = lastMonthsRange(timezone, 6);
 
+  // Every aggregate is read in one currency: adding VND and USD amounts would
+  // produce a figure that exists in neither.
   const summaryQuery = useQuery({
-    queryKey: ['analytics', 'summary', month.from, month.to],
+    queryKey: ['analytics', 'summary', month.from, month.to, currency],
     queryFn: () =>
-      api.get<AnalyticsSummaryDto>(`/analytics/summary?from=${month.from}&to=${month.to}`),
+      api.get<AnalyticsSummaryDto>(
+        `/analytics/summary?from=${month.from}&to=${month.to}&currency=${currency}`,
+      ),
   });
   const categoryQuery = useQuery({
-    queryKey: ['analytics', 'by-category', month.from, month.to],
+    queryKey: ['analytics', 'by-category', month.from, month.to, currency],
     queryFn: () =>
-      api.get<CategoryResponse>(`/analytics/by-category?from=${month.from}&to=${month.to}`),
+      api.get<CategoryResponse>(
+        `/analytics/by-category?from=${month.from}&to=${month.to}&currency=${currency}`,
+      ),
   });
   const trendQuery = useQuery({
-    queryKey: ['analytics', 'trend', trendRange.from, trendRange.to],
+    queryKey: ['analytics', 'trend', trendRange.from, trendRange.to, currency],
     queryFn: () =>
       api.get<TrendResponse>(
-        `/analytics/trend?from=${trendRange.from}&to=${trendRange.to}&interval=month`,
+        `/analytics/trend?from=${trendRange.from}&to=${trendRange.to}&interval=month&currency=${currency}`,
       ),
   });
   const comparisonQuery = useQuery({
-    queryKey: ['analytics', 'comparison', month.from, month.to],
+    queryKey: ['analytics', 'comparison', month.from, month.to, currency],
     queryFn: () =>
-      api.get<ComparisonResponse>(`/analytics/comparison?from=${month.from}&to=${month.to}`),
+      api.get<ComparisonResponse>(
+        `/analytics/comparison?from=${month.from}&to=${month.to}&currency=${currency}`,
+      ),
   });
   const recentQuery = useQuery({
     queryKey: ['transactions', 'recent'],
     queryFn: () => api.get<PaginatedDto<TransactionDto>>('/transactions?limit=5'),
   });
   const budgetsQuery = useQuery({
-    queryKey: ['budgets', month.month],
-    queryFn: () => api.get<{ items: BudgetProgressDto[] }>(`/budgets?month=${month.month}`),
+    queryKey: ['budgets', month.month, currency],
+    queryFn: () =>
+      api.get<{ items: BudgetProgressDto[] }>(`/budgets?month=${month.month}&currency=${currency}`),
   });
   // Alerts are supplementary: a failure here must not take the overview down,
   // and the section simply says no alert was found.
@@ -570,6 +579,44 @@ export function DashboardPage() {
             </AreaChart>
           </ResponsiveContainer>
         </div>
+        {/* Charts are visual by default; the same series is available as text so
+            the trend can be read without colour or pointer interaction. */}
+        <details className="mt-3 text-sm">
+          <summary className="cursor-pointer text-xs font-medium text-ink-secondary">
+            Xem dữ liệu dạng bảng
+          </summary>
+          <div className="mt-2 overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <caption className="sr-only">
+                Thu nhập và chi tiêu theo tháng, đơn vị {currency}
+              </caption>
+              <thead className="text-xs uppercase tracking-wide text-ink-muted">
+                <tr>
+                  <th scope="col" className="py-1 pr-3 font-medium">
+                    Tháng
+                  </th>
+                  <th scope="col" className="py-1 pr-3 font-medium">
+                    Thu nhập
+                  </th>
+                  <th scope="col" className="py-1 font-medium">
+                    Chi tiêu
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {chartData.map((point) => (
+                  <tr key={point.label} className="border-t border-line">
+                    <th scope="row" className="py-1 pr-3 font-normal text-ink-secondary">
+                      {point.label}
+                    </th>
+                    <td className="py-1 pr-3 text-income">{formatMoney(point.income, currency)}</td>
+                    <td className="py-1 text-expense">{formatMoney(point.expense, currency)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </details>
       </section>
 
       {/* D. Supporting detail, kept compact and secondary to the chart. */}

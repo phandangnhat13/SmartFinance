@@ -214,6 +214,18 @@ export class ImportsService {
 
     try {
       const result = await this.prisma.$transaction(async (tx) => {
+        // Claim the batch before writing. Two concurrent commits (a double
+        // click, a retried request) must not both import: the conditional
+        // update is the lock, and the loser gets a conflict instead of
+        // overwriting the winner's counts.
+        const claimed = await tx.importBatch.updateMany({
+          where: { id: batch.id, userId, status: 'PREVIEW_READY' },
+          data: { status: 'IMPORTING' },
+        });
+        if (claimed.count === 0) {
+          throw new ConflictException('Phiên import đã được xử lý');
+        }
+
         const data = batch.rows
           .map((row) => row.parsedData as unknown as ParsedRow | null)
           .filter((parsed): parsed is ParsedRow => Boolean(parsed))
@@ -251,8 +263,11 @@ export class ImportsService {
       });
       return this.toBatchDto(result);
     } catch (error) {
-      await this.prisma.importBatch.update({
-        where: { id: batch.id },
+      // Only this request's batch may be marked failed. A concurrent commit
+      // that already completed the batch keeps its COMPLETED status, and a
+      // claim rolled back with its transaction leaves the batch retryable.
+      await this.prisma.importBatch.updateMany({
+        where: { id: batch.id, userId, status: { in: ['PREVIEW_READY', 'IMPORTING'] } },
         data: {
           status: 'FAILED',
           errorMessage: error instanceof Error ? error.message.slice(0, 500) : 'Import thất bại',

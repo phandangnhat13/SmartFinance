@@ -1,6 +1,7 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
 import { Prisma } from '@prisma/client';
+import type { SpendingAlertSeverity, SpendingAlertStatus } from '@prisma/client';
 import { DateTime } from 'luxon';
 import request from 'supertest';
 import type { SuperAgentTest } from 'supertest';
@@ -842,13 +843,38 @@ describe('Alerts API (e2e)', () => {
       expect(paged).toHaveLength(20);
       expect(new Set(paged).size).toBe(20);
 
-      // Ordering is stable: newest first, then id descending.
+      // Ordering is applied before pagination: alerts that still need a
+      // decision first, then the most severe, then newest, then id descending.
+      // PostgreSQL sorts enum columns in declaration order, so status ranks
+      // OPEN < ACKNOWLEDGED < DISMISSED < MARKED_NORMAL and severity ranks
+      // LOW < MEDIUM < HIGH.
+      const STATUS_RANK: Record<SpendingAlertStatus, number> = {
+        OPEN: 0,
+        ACKNOWLEDGED: 1,
+        DISMISSED: 2,
+        MARKED_NORMAL: 3,
+      };
+      const SEVERITY_RANK: Record<SpendingAlertSeverity, number> = {
+        LOW: 0,
+        MEDIUM: 1,
+        HIGH: 2,
+      };
       const stored = await prisma.spendingAlert.findMany({
         where: { userId: users.carol.id },
-        select: { id: true },
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        select: { id: true, status: true, severity: true, createdAt: true },
       });
-      expect(paged).toEqual(stored.map((row) => row.id));
+      const expectedOrder = stored
+        .sort(
+          (a, b) =>
+            STATUS_RANK[a.status] - STATUS_RANK[b.status] ||
+            SEVERITY_RANK[b.severity] - SEVERITY_RANK[a.severity] ||
+            b.createdAt.getTime() - a.createdAt.getTime() ||
+            // Plain comparison keeps this identical to the database's uuid
+            // ordering instead of depending on a locale collation.
+            (b.id < a.id ? -1 : b.id > a.id ? 1 : 0),
+        )
+        .map((row) => row.id);
+      expect(paged).toEqual(expectedOrder);
     });
 
     it('stays idempotent when the same capped scan runs again', async () => {

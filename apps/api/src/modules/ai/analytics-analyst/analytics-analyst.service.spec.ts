@@ -148,6 +148,25 @@ describe('AnalyticsAnalystService', () => {
       expect(savings.recommend).not.toHaveBeenCalled();
     });
 
+    it('anchors the period sections to the month the page was showing', async () => {
+      const { service, trends, categories } = makeService(makeLlm({ enabled: false }));
+
+      await service.summary(USER, { month: '2026-08', months: 6 });
+
+      expect(trends.overview).toHaveBeenCalledWith(USER, {
+        currency: undefined,
+        period: 'month',
+        month: '2026-08',
+      });
+      expect(categories.categories).toHaveBeenCalledWith(
+        USER,
+        expect.objectContaining({ currency: 'VND', period: 'month', month: '2026-08' }),
+      );
+      expect(categories.budgets).toHaveBeenCalledWith(USER, { currency: 'VND', month: '2026-08' });
+      // The trend window is still a rolling window, not tied to the anchor.
+      expect(trends.trends).toHaveBeenCalledWith(USER, { currency: 'VND', months: 6 });
+    });
+
     it('returns validated model text with backend evidence', async () => {
       const llm = makeLlm({ enabled: true, reply: VALID_SUMMARY });
       const { service } = makeService(llm);

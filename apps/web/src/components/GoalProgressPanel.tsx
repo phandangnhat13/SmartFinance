@@ -155,6 +155,11 @@ export function GoalProgressPanel({
         </span>
       </div>
 
+      <p className="text-xs text-ink-muted">
+        Các con số “thực tế” lấy từ khoản góp đã ghi nhận. Phần mô phỏng ở cuối chỉ để xem trước và
+        không thay đổi mục tiêu.
+      </p>
+
       <ProgressBar value={progress.completionPercentage} tone="emerald" />
 
       <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
@@ -296,7 +301,10 @@ export function GoalProgressPanel({
       </section>
 
       <section className="rounded-xl border border-line p-4">
-        <h3 className="text-sm font-semibold text-ink">Lịch sử góp</h3>
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 className="text-sm font-semibold text-ink">Lịch sử góp</h3>
+          <Badge tone="emerald">Thực tế</Badge>
+        </div>
         {historyQuery.isLoading ? (
           <p className="mt-2 text-sm text-ink-muted">Đang tải lịch sử góp...</p>
         ) : historyQuery.error ? (

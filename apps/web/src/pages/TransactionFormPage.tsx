@@ -7,7 +7,7 @@ import type {
   CategoryDto,
   TransactionDto,
 } from '@smart-finance/shared-types';
-import { ArrowLeftRight, Sparkles } from 'lucide-react';
+import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Sparkles, StickyNote } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { Link, useNavigate, useParams } from 'react-router-dom';
@@ -69,6 +69,9 @@ export function TransactionFormPage() {
   const queryClient = useQueryClient();
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [aiApplied, setAiApplied] = useState(false);
+  // The note is optional and secondary, so it only takes vertical space when
+  // the user opens it or an existing transaction already has one.
+  const [noteOpen, setNoteOpen] = useState(false);
 
   const accountsQuery = useQuery({
     queryKey: ['accounts'],
@@ -108,6 +111,8 @@ export function TransactionFormPage() {
   const accountId = watch('accountId');
   const categoryId = watch('categoryId');
   const description = watch('description');
+  const note = watch('note');
+  const showNote = noteOpen || Boolean(note?.trim());
 
   useEffect(() => {
     const transaction = transactionQuery.data?.transaction;
@@ -280,49 +285,76 @@ export function TransactionFormPage() {
 
       <form className="card space-y-5" onSubmit={handleSubmit(onSubmit)} noValidate>
         {!isEdit ? (
-          <div>
-            <span className="label">Loại giao dịch</span>
+          <fieldset>
+            <legend className="label">Loại giao dịch</legend>
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
+                aria-pressed={type === 'EXPENSE'}
                 onClick={() => {
                   setValue('type', 'EXPENSE');
                   setValue('categoryId', '');
                   setAiApplied(false);
                 }}
-                className={`rounded-xl border px-4 py-2.5 text-sm font-semibold ${
+                className={`flex items-center justify-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-semibold ${
                   type === 'EXPENSE'
                     ? 'border-danger-border bg-danger-soft text-danger-strong'
-                    : 'border-line-strong bg-surface text-ink-secondary'
+                    : 'border-line-strong bg-surface text-ink-secondary hover:bg-surface-muted'
                 }`}
               >
-                Chi tiêu
+                <ArrowUpRight className="h-4 w-4" aria-hidden /> Chi tiêu
               </button>
               <button
                 type="button"
+                aria-pressed={type === 'INCOME'}
                 onClick={() => {
                   setValue('type', 'INCOME');
                   setValue('categoryId', '');
                   setAiApplied(false);
                 }}
-                className={`rounded-xl border px-4 py-2.5 text-sm font-semibold ${
+                className={`flex items-center justify-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-semibold ${
                   type === 'INCOME'
                     ? 'border-brand/30 bg-brand-soft text-brand-hover'
-                    : 'border-line-strong bg-surface text-ink-secondary'
+                    : 'border-line-strong bg-surface text-ink-secondary hover:bg-surface-muted'
                 }`}
               >
-                Thu nhập
+                <ArrowDownLeft className="h-4 w-4" aria-hidden /> Thu nhập
               </button>
             </div>
-          </div>
+            <p className="mt-1.5 text-xs text-ink-muted">
+              Loại giao dịch quyết định danh mục và gợi ý AI phía dưới.
+            </p>
+          </fieldset>
         ) : null}
 
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
+            <label className="label" htmlFor="amount">
+              Số tiền (
+              {accountsQuery.data?.items.find((a) => a.id === accountId)?.currency ?? 'VND'})
+            </label>
+            <input
+              id="amount"
+              inputMode="decimal"
+              className="input text-lg font-semibold"
+              placeholder="65000"
+              aria-invalid={errors.amount ? true : undefined}
+              aria-describedby={errors.amount ? 'amount-error' : undefined}
+              {...register('amount')}
+            />
+            <FieldError id="amount-error" message={errors.amount?.message} />
+          </div>
+          <div>
             <label className="label" htmlFor="accountId">
               Tài khoản
             </label>
-            <select id="accountId" className="input" {...register('accountId')}>
+            <select
+              id="accountId"
+              className="input"
+              aria-invalid={errors.accountId ? true : undefined}
+              aria-describedby={errors.accountId ? 'accountId-error' : undefined}
+              {...register('accountId')}
+            >
               <option value="">Chọn tài khoản</option>
               {accountsQuery.data?.items
                 .filter((account) => !account.isArchived)
@@ -332,21 +364,7 @@ export function TransactionFormPage() {
                   </option>
                 ))}
             </select>
-            <FieldError message={errors.accountId?.message} />
-          </div>
-          <div>
-            <label className="label" htmlFor="amount">
-              Số tiền (
-              {accountsQuery.data?.items.find((a) => a.id === accountId)?.currency ?? 'VND'})
-            </label>
-            <input
-              id="amount"
-              inputMode="decimal"
-              className="input"
-              placeholder="65000"
-              {...register('amount')}
-            />
-            <FieldError message={errors.amount?.message} />
+            <FieldError id="accountId-error" message={errors.accountId?.message} />
           </div>
         </div>
 
@@ -358,9 +376,11 @@ export function TransactionFormPage() {
             id="description"
             className="input"
             placeholder="Ví dụ: Ăn trưa văn phòng"
+            aria-invalid={errors.description ? true : undefined}
+            aria-describedby={errors.description ? 'description-error' : undefined}
             {...register('description')}
           />
-          <FieldError message={errors.description?.message} />
+          <FieldError id="description-error" message={errors.description?.message} />
         </div>
 
         {aiQuery.isFetching ? (
@@ -435,6 +455,8 @@ export function TransactionFormPage() {
               className="input"
               value={categoryId}
               onChange={(event) => handleCategoryChange(event.target.value)}
+              aria-invalid={errors.categoryId ? true : undefined}
+              aria-describedby={errors.categoryId ? 'categoryId-error' : undefined}
             >
               <option value="">Chọn danh mục</option>
               {categories.map((category) => (
@@ -444,7 +466,7 @@ export function TransactionFormPage() {
                 </option>
               ))}
             </select>
-            <FieldError message={errors.categoryId?.message} />
+            <FieldError id="categoryId-error" message={errors.categoryId?.message} />
           </div>
           <div>
             <label className="label" htmlFor="occurredAt">
@@ -454,19 +476,38 @@ export function TransactionFormPage() {
               id="occurredAt"
               type="datetime-local"
               className="input"
+              aria-invalid={errors.occurredAt ? true : undefined}
+              aria-describedby={errors.occurredAt ? 'occurredAt-error' : undefined}
               {...register('occurredAt')}
             />
-            <FieldError message={errors.occurredAt?.message} />
+            <FieldError id="occurredAt-error" message={errors.occurredAt?.message} />
           </div>
         </div>
 
-        <div>
-          <label className="label" htmlFor="note">
-            Ghi chú (tuỳ chọn)
-          </label>
-          <textarea id="note" rows={2} className="input" {...register('note')} />
-          <FieldError message={errors.note?.message} />
-        </div>
+        {showNote ? (
+          <div>
+            <label className="label" htmlFor="note">
+              Ghi chú (tuỳ chọn)
+            </label>
+            <textarea
+              id="note"
+              rows={2}
+              className="input"
+              aria-invalid={errors.note ? true : undefined}
+              aria-describedby={errors.note ? 'note-error' : undefined}
+              {...register('note')}
+            />
+            <FieldError id="note-error" message={errors.note?.message} />
+          </div>
+        ) : (
+          <button
+            type="button"
+            className="btn-ghost btn-sm self-start"
+            onClick={() => setNoteOpen(true)}
+          >
+            <StickyNote className="h-4 w-4" aria-hidden /> Thêm ghi chú (tuỳ chọn)
+          </button>
+        )}
 
         <div className="flex justify-end gap-2">
           <Link to="/transactions" className="btn-secondary">
@@ -552,7 +593,13 @@ export function TransferFormPage() {
             <label className="label" htmlFor="fromAccountId">
               Từ tài khoản
             </label>
-            <select id="fromAccountId" className="input" {...register('fromAccountId')}>
+            <select
+              id="fromAccountId"
+              className="input"
+              aria-invalid={errors.fromAccountId ? true : undefined}
+              aria-describedby={errors.fromAccountId ? 'fromAccountId-error' : undefined}
+              {...register('fromAccountId')}
+            >
               <option value="">Chọn tài khoản</option>
               {accountsQuery.data?.items
                 .filter((account) => !account.isArchived)
@@ -562,13 +609,19 @@ export function TransferFormPage() {
                   </option>
                 ))}
             </select>
-            <FieldError message={errors.fromAccountId?.message} />
+            <FieldError id="fromAccountId-error" message={errors.fromAccountId?.message} />
           </div>
           <div>
             <label className="label" htmlFor="toAccountId">
               Đến tài khoản
             </label>
-            <select id="toAccountId" className="input" {...register('toAccountId')}>
+            <select
+              id="toAccountId"
+              className="input"
+              aria-invalid={errors.toAccountId ? true : undefined}
+              aria-describedby={errors.toAccountId ? 'toAccountId-error' : undefined}
+              {...register('toAccountId')}
+            >
               <option value="">Chọn tài khoản</option>
               {accountsQuery.data?.items
                 .filter((account) => !account.isArchived)
@@ -578,7 +631,7 @@ export function TransferFormPage() {
                   </option>
                 ))}
             </select>
-            <FieldError message={errors.toAccountId?.message} />
+            <FieldError id="toAccountId-error" message={errors.toAccountId?.message} />
           </div>
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
@@ -591,9 +644,11 @@ export function TransferFormPage() {
               inputMode="decimal"
               className="input"
               placeholder="1000000"
+              aria-invalid={errors.amount ? true : undefined}
+              aria-describedby={errors.amount ? 'transferAmount-error' : undefined}
               {...register('amount')}
             />
-            <FieldError message={errors.amount?.message} />
+            <FieldError id="transferAmount-error" message={errors.amount?.message} />
           </div>
           <div>
             <label className="label" htmlFor="transferTime">
@@ -603,9 +658,11 @@ export function TransferFormPage() {
               id="transferTime"
               type="datetime-local"
               className="input"
+              aria-invalid={errors.occurredAt ? true : undefined}
+              aria-describedby={errors.occurredAt ? 'transferTime-error' : undefined}
               {...register('occurredAt')}
             />
-            <FieldError message={errors.occurredAt?.message} />
+            <FieldError id="transferTime-error" message={errors.occurredAt?.message} />
           </div>
         </div>
         <div>
@@ -616,9 +673,11 @@ export function TransferFormPage() {
             id="transferDescription"
             className="input"
             placeholder="Chuyển tiền nội bộ"
+            aria-invalid={errors.description ? true : undefined}
+            aria-describedby={errors.description ? 'transferDescription-error' : undefined}
             {...register('description')}
           />
-          <FieldError message={errors.description?.message} />
+          <FieldError id="transferDescription-error" message={errors.description?.message} />
         </div>
         <div className="flex justify-end gap-2">
           <Link to="/transactions" className="btn-secondary">

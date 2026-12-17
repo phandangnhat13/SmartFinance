@@ -242,6 +242,24 @@ export function isAiChatDraftRelated(draft: string, reference: string): boolean 
 }
 
 /**
+ * The YYYY-MM anchor when `range` covers exactly one calendar month (first day
+ * through last day), otherwise `undefined`.
+ *
+ * The analyst API can answer for a month, not an arbitrary range, so an
+ * analytics view showing a quarter or a custom range must not be silently
+ * relabelled as its first month. Returning `undefined` keeps the answer on the
+ * documented current-month default instead of guessing.
+ */
+export function wholeMonthAnchor(range?: AiChatDateRange): string | undefined {
+  if (!range) return undefined;
+  const [year, month, day] = range.from.split('-').map(Number);
+  if (day !== 1) return undefined;
+  const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const expectedTo = `${range.from.slice(0, 7)}-${String(lastDay).padStart(2, '0')}`;
+  return range.to === expectedTo ? range.from.slice(0, 7) : undefined;
+}
+
+/**
  * The one-line indicator above the composer. `focus` names what the question
  * is about; `detail` carries the page's currency and period when present.
  */

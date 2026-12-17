@@ -10,13 +10,9 @@ import {
   Matches,
   MaxLength,
 } from 'class-validator';
+import { CURRENCY_REGEX, toCurrencyCode } from '../../../common/utils/currency';
 import { MONEY_REGEX } from '../../../common/utils/money';
 import { DATE_ONLY_REGEX } from '../../../common/utils/period';
-
-export const CURRENCY_REGEX = /^[A-Z]{3}$/;
-
-const toCurrencyCode = ({ value }: { value: unknown }) =>
-  typeof value === 'string' ? value.trim().toUpperCase() : value;
 
 export class ListGoalsQuery {
   @ApiPropertyOptional({ description: 'Bao gồm cả mục tiêu đã lưu trữ' })

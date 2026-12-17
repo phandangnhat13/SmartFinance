@@ -43,9 +43,9 @@ interface CategoryTotals {
  *
  * Category rows are grouped by `categoryId` (never by name), scoped to one
  * currency and one period resolved with the M3a period resolver. Budgets are
- * month-scoped by the model itself; the Budget table has no currency column, so
- * the requested currency is the one the limit is read in and the only currency
- * whose spending counts.
+ * month-scoped by the model itself and stored with their own currency: only
+ * budgets in the requested currency are returned, and only transactions in that
+ * currency count toward their limits.
  */
 @Injectable()
 export class CategoryBudgetAnalyticsService {
@@ -216,7 +216,7 @@ export class CategoryBudgetAnalyticsService {
   ): Promise<BudgetAnalyticsItemDto[]> {
     const monthPeriod = resolveMonthPeriod(month, timezone);
     const budgets = await this.prisma.budget.findMany({
-      where: { userId, periodStart: monthPeriod.periodStart },
+      where: { userId, currency, periodStart: monthPeriod.periodStart },
       include: { category: { select: { name: true } } },
       orderBy: [{ createdAt: 'asc' }, { name: 'asc' }],
     });
@@ -269,6 +269,7 @@ export class CategoryBudgetAnalyticsService {
         name: budget.name,
         categoryId: budget.categoryId,
         categoryName: budget.category?.name ?? null,
+        currency: budget.currency,
         limitAmount: moneyString(limit),
         spent: moneyString(spent),
         remaining: moneyString(limit.minus(spent)),

@@ -12,6 +12,8 @@ import {
   Max,
   Min,
 } from 'class-validator';
+import { Transform } from 'class-transformer';
+import { CURRENCY_REGEX, toCurrencyCode } from '../../../common/utils/currency';
 import { MONEY_REGEX } from '../../../common/utils/money';
 import { MONTH_REGEX } from '../../../common/utils/period';
 
@@ -33,6 +35,12 @@ export class CreateBudgetDto {
   @ApiProperty({ example: '3000000' })
   @Matches(MONEY_REGEX, { message: 'Hạn mức phải là số dương, tối đa 2 chữ số thập phân' })
   limitAmount!: string;
+
+  @ApiPropertyOptional({ example: 'VND', description: 'Mặc định theo tiền tệ của người dùng' })
+  @IsOptional()
+  @Transform(toCurrencyCode)
+  @Matches(CURRENCY_REGEX, { message: 'currency phải là mã 3 ký tự, ví dụ VND' })
+  currency?: string;
 
   @ApiPropertyOptional({ example: [80, 100] })
   @IsOptional()
@@ -73,4 +81,13 @@ export class ListBudgetsQuery {
   @IsOptional()
   @Matches(MONTH_REGEX, { message: 'Tháng phải có định dạng YYYY-MM' })
   month?: string;
+
+  @ApiPropertyOptional({
+    example: 'VND',
+    description: 'Chỉ lấy ngân sách của một loại tiền tệ; bỏ trống để lấy tất cả',
+  })
+  @IsOptional()
+  @Transform(toCurrencyCode)
+  @Matches(CURRENCY_REGEX, { message: 'currency phải là mã 3 ký tự, ví dụ VND' })
+  currency?: string;
 }

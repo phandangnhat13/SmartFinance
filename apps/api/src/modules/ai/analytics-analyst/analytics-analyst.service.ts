@@ -346,15 +346,23 @@ export class AnalyticsAnalystService {
    * Loads only the sections a function needs. Overview is always loaded first
    * because it resolves the currency every other service must use, and its
    * figures appear in `facts` for every response.
+   *
+   * `month` anchors the period-scoped sections (overview, categories, budgets)
+   * to the month the UI was showing, so a question asked while viewing an older
+   * month is answered about that month instead of the current one. Forecast and
+   * health are as-of-now readings by construction and keep their own dates,
+   * which travel in the facts and evidence labels.
    */
   private async loadContext(
     userId: string,
     dto: AnalyticsAiQueryDto,
     sections: ContextSection[],
   ): Promise<AnalyticsAiContext> {
+    const month = dto.month;
     const overview = await this.trends.overview(userId, {
       currency: dto.currency,
       period: 'month',
+      ...(month ? { month } : {}),
     });
     const currency = overview.currency;
     const months = dto.months ?? DEFAULT_TREND_MONTHS;
@@ -368,12 +376,13 @@ export class AnalyticsAnalystService {
         ? this.budgets.categories(userId, {
             currency,
             period: 'month',
+            ...(month ? { month } : {}),
             type: 'EXPENSE',
             months,
           })
         : Promise.resolve(undefined),
       wanted.has('budgets')
-        ? this.budgets.budgets(userId, { currency })
+        ? this.budgets.budgets(userId, { currency, ...(month ? { month } : {}) })
         : Promise.resolve(undefined),
       wanted.has('forecast')
         ? this.forecast.forecast(userId, { currency, horizon: 'current_month' })

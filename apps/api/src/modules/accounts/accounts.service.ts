@@ -31,21 +31,39 @@ export class AccountsService {
     if (!isNonNegativeMoney(initialBalance)) {
       throw new BadRequestException('Số dư ban đầu phải là số không âm');
     }
+    // An account without an explicit currency follows the user's default, as
+    // budgets and goals already do; a hard-coded VND here would silently split
+    // a USD user's first account from the rest of their data.
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { defaultCurrency: true },
+    });
     return this.prisma.account.create({
       data: {
         userId,
         name: dto.name.trim(),
         type: dto.type,
         initialBalance: toDecimal(initialBalance),
-        currency: dto.currency ?? 'VND',
+        currency: dto.currency ?? user?.defaultCurrency ?? 'VND',
       },
     });
   }
 
   async update(userId: string, id: string, dto: UpdateAccountDto): Promise<Account> {
-    await this.getByIdOrThrow(userId, id);
+    const account = await this.getByIdOrThrow(userId, id);
     if (dto.initialBalance !== undefined && !isNonNegativeMoney(dto.initialBalance)) {
       throw new BadRequestException('Số dư ban đầu phải là số không âm');
+    }
+    if (dto.currency !== undefined && dto.currency !== account.currency) {
+      // Changing the currency of an account that already has transactions would
+      // reinterpret its balance and break the one-currency invariant every
+      // transaction and analytic depends on.
+      const transactionCount = await this.prisma.transaction.count({
+        where: { userId, accountId: id },
+      });
+      if (transactionCount > 0) {
+        throw new BadRequestException('Không thể đổi tiền tệ của tài khoản đã có giao dịch');
+      }
     }
     return this.prisma.account.update({
       where: { id },

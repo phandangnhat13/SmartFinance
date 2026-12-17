@@ -316,7 +316,7 @@ export function scoreCashFlow(input: CashFlowInput, currency: string): ScoredGro
 export function scoreBudget(input: BudgetHealthInput): ScoredGroup {
   const items = input.items;
   const limitations = [
-    `Ngân sách không lưu loại tiền; hạn mức được hiểu theo ${input.currency}.`,
+    `Chỉ xét ngân sách được lập bằng ${input.currency}; ngân sách loại tiền khác không được quy đổi.`,
     `Chỉ xét ngân sách của tháng ${input.month}.`,
   ];
 
@@ -324,9 +324,11 @@ export function scoreBudget(input: BudgetHealthInput): ScoredGroup {
     return {
       status: 'insufficient_data',
       score: null,
-      explanation: `Chưa có ngân sách nào trong tháng ${input.month}.`,
+      explanation: `Chưa có ngân sách ${input.currency} nào trong tháng ${input.month}.`,
       evidence: [],
-      missingData: ['Tạo ít nhất một ngân sách tháng để nhóm này có dữ liệu chấm điểm.'],
+      missingData: [
+        `Tạo ít nhất một ngân sách tháng bằng ${input.currency} để nhóm này có dữ liệu chấm điểm.`,
+      ],
       limitations,
     };
   }
@@ -796,13 +798,13 @@ export function buildHealthRecommendations(input: RecommendationInput): HealthRe
       group: 'budget',
       severity: 'medium',
       title: 'Thiết lập ngân sách cho tháng này',
-      detail: 'Chưa có ngân sách nào trong tháng nên nhóm Quản lý ngân sách chưa thể chấm điểm.',
+      detail: `Chưa có ngân sách ${currency} nào trong tháng nên nhóm Quản lý ngân sách chưa thể chấm điểm.`,
       evidence: [],
       impact:
         'Có ngân sách giúp theo dõi hạn mức và bật nhóm điểm Quản lý ngân sách (20% trọng số).',
       confidence: 'high',
       limitations: [
-        'Hạn mức ngân sách không lưu loại tiền; hệ thống hiểu theo loại tiền đang xem.',
+        `Chỉ ngân sách được lập bằng ${currency} mới được tính; ngân sách loại tiền khác không được quy đổi.`,
       ],
       module: 'budgets',
       requiresConfirmation: true,

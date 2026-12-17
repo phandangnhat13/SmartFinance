@@ -9,6 +9,8 @@ import {
   Matches,
   MaxLength,
 } from 'class-validator';
+import { Transform } from 'class-transformer';
+import { CURRENCY_REGEX, toCurrencyCode } from '../../../common/utils/currency';
 import { MONEY_REGEX } from '../../../common/utils/money';
 
 export class CreateTransactionDto {
@@ -48,7 +50,8 @@ export class CreateTransactionDto {
 
   @ApiPropertyOptional({ example: 'VND' })
   @IsOptional()
-  @Matches(/^[A-Z]{3}$/, { message: 'Tiền tệ phải là mã 3 ký tự' })
+  @Transform(toCurrencyCode)
+  @Matches(CURRENCY_REGEX, { message: 'Tiền tệ phải là mã 3 ký tự' })
   currency?: string;
 
   @ApiPropertyOptional({ description: 'Gắn kết quả AI đã đề xuất vào giao dịch' })

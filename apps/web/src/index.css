@@ -19,8 +19,10 @@
     --sf-text: 15 23 42;
     --sf-text-secondary: 51 65 85;
     --sf-text-muted: 100 116 139;
-    --sf-brand: 5 150 105;
-    --sf-brand-hover: 4 120 87;
+    /* #047857 / #065F46: white text on brand and brand text on white both
+       clear WCAG AA 4.5:1 (the previous #059669 measured 3.77:1). */
+    --sf-brand: 4 120 87;
+    --sf-brand-hover: 6 95 70;
     --sf-brand-soft: 236 253 245;
     --sf-brand-deep: 6 95 70;
     --sf-income: 4 120 87;

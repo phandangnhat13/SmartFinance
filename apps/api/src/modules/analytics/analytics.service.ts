@@ -2,6 +2,7 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { DateTime } from 'luxon';
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { normalizeCurrency } from '../../common/utils/currency';
 import { moneyString, percentage } from '../../common/utils/money';
 import { DateRange, previousRange, resolveDateRange } from '../../common/utils/period';
 
@@ -15,17 +16,18 @@ interface TrendRow {
 export class AnalyticsService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async summary(userId: string, from?: string, to?: string) {
-    const { range, timezone } = await this.getRange(userId, from, to);
-    return this.buildSummary(userId, range, timezone);
+  async summary(userId: string, from?: string, to?: string, currency?: string) {
+    const { range, timezone, currency: resolved } = await this.getRange(userId, from, to, currency);
+    return this.buildSummary(userId, range, timezone, resolved);
   }
 
-  async byCategory(userId: string, from?: string, to?: string) {
-    const { range } = await this.getRange(userId, from, to);
+  async byCategory(userId: string, from?: string, to?: string, currency?: string) {
+    const { range, currency: resolved } = await this.getRange(userId, from, to, currency);
     const grouped = await this.prisma.transaction.groupBy({
       by: ['categoryId'],
       where: {
         userId,
+        currency: resolved,
         type: 'EXPENSE',
         occurredAt: { gte: range.start, lt: range.endExclusive },
       },
@@ -52,6 +54,7 @@ export class AnalyticsService {
     return {
       from: range.from,
       to: range.to,
+      currency: resolved,
       total: moneyString(total),
       items: grouped.map((row) => {
         const amount = row._sum.amount ?? new Prisma.Decimal(0);
@@ -67,8 +70,14 @@ export class AnalyticsService {
     };
   }
 
-  async trend(userId: string, from?: string, to?: string, interval: 'day' | 'month' = 'day') {
-    const { range, timezone } = await this.getRange(userId, from, to);
+  async trend(
+    userId: string,
+    from?: string,
+    to?: string,
+    interval: 'day' | 'month' = 'day',
+    currency?: string,
+  ) {
+    const { range, timezone, currency: resolved } = await this.getRange(userId, from, to, currency);
     const rows = await this.prisma.$queryRaw<TrendRow[]>(Prisma.sql`
       SELECT to_char(
                date_trunc(${interval}::text, t."occurredAt" AT TIME ZONE ${timezone}::text),
@@ -78,6 +87,7 @@ export class AnalyticsService {
              COALESCE(SUM(CASE WHEN t.type = 'EXPENSE' THEN t.amount ELSE 0 END), 0)::numeric AS expense
       FROM transactions t
       WHERE t."userId" = ${userId}::uuid
+        AND t.currency = ${resolved}
         AND t."occurredAt" >= ${range.start}
         AND t."occurredAt" < ${range.endExclusive}
       GROUP BY 1
@@ -94,16 +104,17 @@ export class AnalyticsService {
       from: range.from,
       to: range.to,
       interval,
+      currency: resolved,
       points: this.fillGaps(points, range, interval, timezone),
     };
   }
 
-  async comparison(userId: string, from?: string, to?: string) {
-    const { range, timezone } = await this.getRange(userId, from, to);
+  async comparison(userId: string, from?: string, to?: string, currency?: string) {
+    const { range, timezone, currency: resolved } = await this.getRange(userId, from, to, currency);
     const previous = previousRange(range, timezone);
     const [currentSummary, previousSummary] = await Promise.all([
-      this.buildSummary(userId, range, timezone),
-      this.buildSummary(userId, previous, timezone),
+      this.buildSummary(userId, range, timezone, resolved),
+      this.buildSummary(userId, previous, timezone, resolved),
     ]);
 
     return {
@@ -114,11 +125,17 @@ export class AnalyticsService {
     };
   }
 
-  private async buildSummary(userId: string, range: DateRange, timezone: string) {
+  private async buildSummary(
+    userId: string,
+    range: DateRange,
+    timezone: string,
+    currency: string,
+  ) {
     const grouped = await this.prisma.transaction.groupBy({
       by: ['type'],
       where: {
         userId,
+        currency,
         type: { in: ['INCOME', 'EXPENSE'] },
         occurredAt: { gte: range.start, lt: range.endExclusive },
       },
@@ -139,6 +156,7 @@ export class AnalyticsService {
     return {
       from: range.from,
       to: range.to,
+      currency,
       income: moneyString(income),
       expense: moneyString(expense),
       net: moneyString(income.minus(expense)),
@@ -185,14 +203,17 @@ export class AnalyticsService {
     return Number(new Prisma.Decimal(current).minus(prev).dividedBy(prev).times(100).toFixed(2));
   }
 
-  private async getRange(userId: string, from?: string, to?: string) {
+  private async getRange(userId: string, from?: string, to?: string, currency?: string) {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
-      select: { timezone: true },
+      select: { timezone: true, defaultCurrency: true },
     });
     const timezone = user?.timezone ?? 'Asia/Ho_Chi_Minh';
+    // Figures from different currencies cannot be added, so every legacy
+    // aggregate reads a single currency: the requested one, else the user's.
+    const resolved = normalizeCurrency(currency ?? user?.defaultCurrency);
     try {
-      return { range: resolveDateRange(from, to, timezone), timezone };
+      return { range: resolveDateRange(from, to, timezone), timezone, currency: resolved };
     } catch (error) {
       throw new BadRequestException(
         error instanceof Error ? error.message : 'Khoảng thời gian không hợp lệ',

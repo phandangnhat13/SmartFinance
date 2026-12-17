@@ -1,20 +1,32 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import { IsIn, IsInt, IsOptional, IsString, Length, Matches } from 'class-validator';
+import { CURRENCY_REGEX, toCurrencyCode } from '../../../../common/utils/currency';
+import { MONTH_REGEX } from '../../../../common/utils/period';
 
 /**
  * AI financial analyst requests (M3e).
  *
- * Every request names one currency and an optional trend window. There is
- * deliberately no `history` field: each question is answered on its own, so no
- * chat transcript is stored or forwarded by default.
+ * Every request names one currency, an optional trend window and an optional
+ * month anchor. The month is the period the UI was showing when the question
+ * was asked; without it the assistant answers for the current month exactly as
+ * before. There is deliberately no `history` field on the stateless endpoints:
+ * only the persisted-conversation route forwards a bounded transcript.
  */
 export class AnalyticsAiQueryDto {
   @ApiPropertyOptional({ example: 'VND', description: 'Mã tiền tệ 3 ký tự' })
   @IsOptional()
-  @Transform(({ value }) => (typeof value === 'string' ? value.trim().toUpperCase() : value))
-  @Matches(/^[A-Z]{3}$/, { message: 'currency phải là mã 3 ký tự, ví dụ VND' })
+  @Transform(toCurrencyCode)
+  @Matches(CURRENCY_REGEX, { message: 'currency phải là mã 3 ký tự, ví dụ VND' })
   currency?: string;
+
+  @ApiPropertyOptional({
+    example: '2026-10',
+    description: 'Tháng đang xem (YYYY-MM); mặc định là tháng hiện tại',
+  })
+  @IsOptional()
+  @Matches(MONTH_REGEX, { message: 'month phải có định dạng YYYY-MM' })
+  month?: string;
 
   @ApiPropertyOptional({
     enum: [3, 6, 12, 24],

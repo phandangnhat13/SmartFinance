@@ -200,6 +200,9 @@ export function ImportsPage() {
 
           <div className="mt-4 max-h-96 overflow-auto rounded-xl border border-line">
             <table className="w-full min-w-[640px] text-left text-sm">
+              <caption className="sr-only">
+                Xem trước {rows.length} dòng CSV của {preview.batch.fileName}
+              </caption>
               <thead className="sticky top-0 bg-surface-muted text-xs uppercase tracking-wide text-ink-muted">
                 <tr>
                   <th className="px-3 py-2 font-medium">Dòng</th>

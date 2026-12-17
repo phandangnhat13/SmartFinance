@@ -18,7 +18,14 @@ export { HelpTip };
 
 export function Spinner({ label = 'Đang tải...' }: { label?: string }) {
   return (
-    <div className="flex items-center justify-center gap-2 py-10 text-sm text-ink-muted">
+    // The whole block is a polite live region: the visible text is also the
+    // accessible name, so assistive technology announces the loading state
+    // without relying on the motion of the icon.
+    <div
+      role="status"
+      aria-live="polite"
+      className="flex items-center justify-center gap-2 py-10 text-sm text-ink-muted"
+    >
       <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
       <span>{label}</span>
     </div>
@@ -270,7 +277,7 @@ export function TabBar<T extends string>({
             tabIndex={selected ? 0 : -1}
             onClick={() => onChange(tab.value)}
             className={cn(
-              'whitespace-nowrap rounded-lg px-4 py-1.5 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/50',
+              'whitespace-nowrap rounded-lg px-4 py-1.5 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand',
               selected
                 ? 'bg-brand text-white shadow-sm'
                 : 'text-ink-secondary hover:bg-surface-muted hover:text-ink',
@@ -305,7 +312,7 @@ export function Pagination({
       aria-label="Phân trang"
       className="flex flex-wrap items-center justify-between gap-2 text-sm text-ink-secondary"
     >
-      <span>
+      <span aria-live="polite">
         Trang {page} / {lastPage} · {total} {itemLabel}
       </span>
       <div className="flex gap-2">

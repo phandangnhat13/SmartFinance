@@ -24,6 +24,7 @@ function createPrismaMock() {
       delete: jest.fn(),
     },
     $transaction: jest.fn(),
+    $queryRaw: jest.fn().mockResolvedValue([]),
   };
   prisma.$transaction.mockImplementation(async (callback: unknown) =>
     (callback as (tx: typeof prisma) => Promise<unknown>)(prisma),

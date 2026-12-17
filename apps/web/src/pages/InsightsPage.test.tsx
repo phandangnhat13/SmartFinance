@@ -354,6 +354,64 @@ describe('InsightsPage — monthly series and categories', () => {
   });
 });
 
+describe('InsightsPage — findings', () => {
+  it('summarises the month and links each finding to the page that can act on it', async () => {
+    installDataFetch();
+    renderPage();
+
+    const region = await screen.findByRole('region', { name: 'Điều đáng chú ý' });
+    expect(within(region).getByText('Giữ lại 54.0% thu nhập trong tháng')).toBeInTheDocument();
+    expect(
+      within(region).getByText('Chi tiêu tăng 130.0% so với tháng 12/2024'),
+    ).toBeInTheDocument();
+    expect(within(region).getByText('Ăn uống tăng 100.0% so với tháng trước')).toBeInTheDocument();
+
+    expect(within(region).getByRole('link', { name: 'Xem mục tiêu' })).toHaveAttribute(
+      'href',
+      '/goals',
+    );
+    expect(within(region).getByRole('link', { name: 'Xem giao dịch' })).toHaveAttribute(
+      'href',
+      '/transactions',
+    );
+    expect(within(region).getByRole('link', { name: 'Xem ngân sách' })).toHaveAttribute(
+      'href',
+      '/budgets',
+    );
+    expect(
+      within(region).getByRole('button', { name: 'Hỏi AI về điểm đáng chú ý' }),
+    ).toBeInTheDocument();
+
+    expect(screen.getByText(/Kỳ phân tích:/)).toHaveTextContent(
+      'Kỳ phân tích: 01/01/2025 – 31/01/2025',
+    );
+  });
+
+  it('shows no findings instead of empty comparisons for a month without transactions', async () => {
+    installDataFetch({
+      overview: () =>
+        makeOverview({
+          income: '0.00',
+          expense: '0.00',
+          net: '0.00',
+          savingsRate: null,
+          transactionCount: 0,
+        }),
+      categories: () =>
+        makeCategories({
+          total: '0.00',
+          previousTotal: '0.00',
+          changePercent: null,
+          items: [],
+        }),
+    });
+    renderPage();
+
+    expect(await screen.findByText(/Chưa có giao dịch trong tháng/)).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Điều đáng chú ý' })).not.toBeInTheDocument();
+  });
+});
+
 describe('InsightsPage — filters and empty states', () => {
   it('requests the selected month and currency', async () => {
     const user = userEvent.setup();

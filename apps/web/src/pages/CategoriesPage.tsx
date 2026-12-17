@@ -1,7 +1,7 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { CategoryDto, CategoryType } from '@smart-finance/shared-types';
-import { Archive, ArchiveRestore, Lock, Pencil, Plus } from 'lucide-react';
+import { Archive, ArchiveRestore, Lock, Pencil, Plus, Search } from 'lucide-react';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
@@ -32,6 +32,7 @@ export function CategoriesPage() {
   const queryClient = useQueryClient();
   const [type, setType] = useState<CategoryType>('EXPENSE');
   const [includeArchived, setIncludeArchived] = useState(false);
+  const [search, setSearch] = useState('');
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<CategoryDto | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
@@ -102,6 +103,12 @@ export function CategoriesPage() {
   }
 
   const categories = categoriesQuery.data?.items ?? [];
+  const normalizedSearch = search.trim().toLocaleLowerCase('vi');
+  const filteredCategories = normalizedSearch
+    ? categories.filter((category) =>
+        category.name.toLocaleLowerCase('vi').includes(normalizedSearch),
+      )
+    : categories;
 
   return (
     <div>
@@ -148,6 +155,27 @@ export function CategoriesPage() {
           </div>
         ) : null}
 
+        {!categoriesQuery.isLoading && !categoriesQuery.error && categories.length > 0 ? (
+          <div className="mb-3 flex flex-wrap items-center gap-2">
+            <div className="relative min-w-0 flex-1 sm:max-w-xs">
+              <Search
+                className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted"
+                aria-hidden
+              />
+              <input
+                className="input pl-9"
+                placeholder="Tìm danh mục..."
+                aria-label="Tìm danh mục"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+              />
+            </div>
+            <p className="text-xs text-ink-muted">
+              {filteredCategories.length}/{categories.length} danh mục
+            </p>
+          </div>
+        ) : null}
+
         {categoriesQuery.isLoading ? (
           <Spinner label="Đang tải danh mục..." />
         ) : categoriesQuery.error ? (
@@ -165,10 +193,17 @@ export function CategoriesPage() {
               </button>
             }
           />
+        ) : filteredCategories.length === 0 ? (
+          <div className="card flex flex-wrap items-center justify-between gap-3 text-sm text-ink-secondary">
+            <p>Không có danh mục phù hợp với “{search.trim()}”.</p>
+            <button type="button" className="btn-secondary btn-sm" onClick={() => setSearch('')}>
+              Xoá tìm kiếm
+            </button>
+          </div>
         ) : (
           <div className="card overflow-hidden p-0">
             <ul className="divide-y divide-line">
-              {categories.map((category) => (
+              {filteredCategories.map((category) => (
                 <li
                   key={category.id}
                   className="flex flex-wrap items-center justify-between gap-2 px-4 py-3"
@@ -241,9 +276,11 @@ export function CategoriesPage() {
               id="categoryName"
               className="input"
               placeholder="Cà phê & đồ uống"
+              aria-invalid={errors.name ? true : undefined}
+              aria-describedby={errors.name ? 'categoryName-error' : undefined}
               {...register('name')}
             />
-            <FieldError message={errors.name?.message} />
+            <FieldError id="categoryName-error" message={errors.name?.message} />
           </div>
           <div className="flex justify-end gap-2 pt-2">
             <button type="button" className="btn-secondary" onClick={() => setFormOpen(false)}>

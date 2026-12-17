@@ -22,6 +22,14 @@ async function submit(page: Page) {
   await page.getByRole('button', { name: 'Thêm giao dịch', exact: true }).click();
 }
 
+function hcmMonth(): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Ho_Chi_Minh',
+    year: 'numeric',
+    month: '2-digit',
+  }).format(new Date());
+}
+
 test.describe('transaction list states', () => {
   test('a brand-new user sees the empty state', async ({ page }) => {
     const email = `empty.${Date.now()}.${Math.floor(Math.random() * 1e6)}@example.com`;
@@ -33,6 +41,45 @@ test.describe('transaction list states', () => {
     }
 
     await page.goto('/transactions');
+    await expect(page.getByText('Không có giao dịch phù hợp')).toBeVisible();
+  });
+
+  test('keeps search visible and applies an advanced date range for a new user', async ({
+    page,
+  }) => {
+    const email = `filters.${Date.now()}.${Math.floor(Math.random() * 1e6)}@example.com`;
+    const response = await page.request.post('/api/v1/auth/register', {
+      data: { email, password: 'E2ePassword123!', displayName: 'Filters' },
+    });
+    if (!response.ok()) {
+      throw new Error(`Register failed: ${response.status()} ${await response.text()}`);
+    }
+
+    await page.goto('/transactions');
+    await expect(page.getByText('Không có giao dịch phù hợp')).toBeVisible();
+
+    await page.getByLabel('Tìm kiếm').fill('trưa');
+    await expect(page.getByRole('list', { name: 'Bộ lọc đang áp dụng' })).toContainText(
+      'Tìm: “trưa”',
+    );
+
+    const toggle = page.getByRole('button', { name: /Bộ lọc khác/ });
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+
+    const from = `${hcmMonth()}-01`;
+    const listRequest = page.waitForRequest(
+      (request) =>
+        request.url().includes('/api/v1/transactions?') && request.url().includes(`from=${from}`),
+    );
+    await page.getByRole('button', { name: 'Tháng này', exact: true }).click();
+    await listRequest;
+    await expect(page.locator('#filterFrom')).toHaveValue(from);
+
+    await page.getByRole('button', { name: 'Xoá bộ lọc' }).click();
+    await expect(page.locator('#filterFrom')).toHaveValue('');
+    await expect(page.getByText('Đang hiển thị tất cả giao dịch.')).toBeVisible();
     await expect(page.getByText('Không có giao dịch phù hợp')).toBeVisible();
   });
 

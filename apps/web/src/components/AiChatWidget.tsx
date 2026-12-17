@@ -42,6 +42,7 @@ import {
   describeAiChatContext,
   isAiChatDraftRelated,
   normalizeAiChatContext,
+  wholeMonthAnchor,
   type AiChatContext,
 } from '../lib/ai-chat-context';
 import { AI_CHAT_OPEN_EVENT, type AiChatOpenDetail } from '../lib/ai-chat-events';
@@ -131,7 +132,7 @@ export function AiChatWidget() {
           onClick={() => setState('open')}
           aria-label="Mở trợ lý AI"
           aria-haspopup="dialog"
-          className="fixed bottom-4 right-4 z-30 grid h-14 w-14 place-items-center rounded-full bg-brand text-white shadow-pop transition hover:bg-brand-hover focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand/30"
+          className="fixed bottom-4 right-4 z-30 grid h-14 w-14 place-items-center rounded-full bg-brand text-white shadow-pop transition hover:bg-brand-hover focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand"
         >
           <MessageSquare className="h-6 w-6" aria-hidden />
         </button>
@@ -256,7 +257,15 @@ function AiChatPanel({
   }, [orderedMessages.length, activeId]);
 
   const send = useMutation({
-    mutationFn: async ({ content, currency }: { content: string; currency?: string }) => {
+    mutationFn: async ({
+      content,
+      currency,
+      month,
+    }: {
+      content: string;
+      currency?: string;
+      month?: string;
+    }) => {
       let conversationId = activeId;
       if (!conversationId) {
         const created = await api.post<AiConversationDto>('/ai/conversations', {
@@ -266,9 +275,13 @@ function AiChatPanel({
       }
       const response = await api.post<SendAiMessageResponseDto>(
         `/ai/conversations/${conversationId}/messages`,
-        // The conversation API accepts an optional currency; the rest of the
-        // page context is display-only and never sent as a financial fact.
-        currency ? { content, currency } : { content },
+        // Currency and a whole-month anchor are the only page context the
+        // analyst accepts; everything else stays display-only.
+        {
+          content,
+          ...(currency ? { currency } : {}),
+          ...(month ? { month } : {}),
+        },
       );
       return { conversationId, response };
     },
@@ -383,9 +396,11 @@ function AiChatPanel({
     if (context && !related) setContext(null);
 
     setMismatch(null);
+    const month = related ? wholeMonthAnchor(context?.dateRange) : undefined;
     send.mutate({
       content,
       ...(related && context?.currency ? { currency: context.currency } : {}),
+      ...(month ? { month } : {}),
     });
   }
 
@@ -566,7 +581,7 @@ function AiChatPanel({
                       <button
                         type="button"
                         onClick={() => openConversation(conversation)}
-                        className="min-w-0 flex-1 rounded-xl px-2.5 py-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40"
+                        className="min-w-0 flex-1 rounded-xl px-2.5 py-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                         data-testid="ai-conversation-item"
                       >
                         <span className="block truncate text-sm font-medium text-ink">

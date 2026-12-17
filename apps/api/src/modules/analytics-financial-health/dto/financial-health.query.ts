@@ -1,12 +1,13 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import { IsInt, IsOptional, Matches, Max, Min } from 'class-validator';
+import { CURRENCY_REGEX, toCurrencyCode } from '../../../common/utils/currency';
 
 export class FinancialHealthQuery {
   @ApiPropertyOptional({ example: 'VND', description: 'Mã tiền tệ 3 ký tự' })
   @IsOptional()
-  @Transform(({ value }) => (typeof value === 'string' ? value.trim().toUpperCase() : value))
-  @Matches(/^[A-Z]{3}$/, { message: 'currency phải là mã 3 ký tự, ví dụ VND' })
+  @Transform(toCurrencyCode)
+  @Matches(CURRENCY_REGEX, { message: 'currency phải là mã 3 ký tự, ví dụ VND' })
   currency?: string;
 }
 

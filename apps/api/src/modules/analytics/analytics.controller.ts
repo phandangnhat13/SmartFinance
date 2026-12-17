@@ -15,24 +15,30 @@ export class AnalyticsController {
   @Get('summary')
   @ApiOperation({ summary: 'Tổng thu, tổng chi và dòng tiền ròng' })
   summary(@CurrentUser() current: AuthenticatedUser, @Query() query: AnalyticsQuery) {
-    return this.analyticsService.summary(current.id, query.from, query.to);
+    return this.analyticsService.summary(current.id, query.from, query.to, query.currency);
   }
 
   @Get('by-category')
   @ApiOperation({ summary: 'Chi tiêu theo danh mục' })
   byCategory(@CurrentUser() current: AuthenticatedUser, @Query() query: AnalyticsQuery) {
-    return this.analyticsService.byCategory(current.id, query.from, query.to);
+    return this.analyticsService.byCategory(current.id, query.from, query.to, query.currency);
   }
 
   @Get('trend')
   @ApiOperation({ summary: 'Xu hướng thu chi theo ngày hoặc tháng' })
   trend(@CurrentUser() current: AuthenticatedUser, @Query() query: TrendQuery) {
-    return this.analyticsService.trend(current.id, query.from, query.to, query.interval ?? 'day');
+    return this.analyticsService.trend(
+      current.id,
+      query.from,
+      query.to,
+      query.interval ?? 'day',
+      query.currency,
+    );
   }
 
   @Get('comparison')
   @ApiOperation({ summary: 'So sánh kỳ hiện tại với kỳ trước có cùng độ dài' })
   comparison(@CurrentUser() current: AuthenticatedUser, @Query() query: AnalyticsQuery) {
-    return this.analyticsService.comparison(current.id, query.from, query.to);
+    return this.analyticsService.comparison(current.id, query.from, query.to, query.currency);
   }
 }

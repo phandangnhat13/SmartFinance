@@ -13,6 +13,7 @@ import {
   MaxLength,
   Min,
 } from 'class-validator';
+import { MAX_LIST_PAGE } from '../../../common/utils/pagination';
 import { DATE_ONLY_REGEX } from '../../../common/utils/period';
 
 export class ListTransactionsQuery {
@@ -47,11 +48,12 @@ export class ListTransactionsQuery {
   @MaxLength(100)
   q?: string;
 
-  @ApiPropertyOptional({ default: 1 })
+  @ApiPropertyOptional({ default: 1, maximum: MAX_LIST_PAGE })
   @IsOptional()
   @Type(() => Number)
   @IsInt()
   @Min(1)
+  @Max(MAX_LIST_PAGE)
   page?: number;
 
   @ApiPropertyOptional({ default: 20, maximum: 100 })

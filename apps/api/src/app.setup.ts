@@ -1,4 +1,4 @@
-import { ValidationPipe } from '@nestjs/common';
+import { Logger, ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
@@ -24,6 +24,22 @@ export function configureApp(app: NestExpressApplication): void {
   app.use(cookieParser());
   app.use(json({ limit: '1mb' }));
   app.use(urlencoded({ extended: true, limit: '1mb' }));
+
+  // One structured line per request: method, path, status and duration. Query
+  // strings and bodies are deliberately omitted — they can contain amounts,
+  // descriptions or search terms and are not needed to operate the service.
+  const httpLogger = new Logger('HTTP');
+  app.use((request: Request, response: Response, next: NextFunction) => {
+    if (process.env.NODE_ENV === 'test') return next();
+    const startedAt = Date.now();
+    response.on('finish', () => {
+      const path = request.originalUrl.split('?')[0];
+      httpLogger.log(
+        `${request.method} ${path} ${response.statusCode} ${Date.now() - startedAt}ms`,
+      );
+    });
+    return next();
+  });
 
   // CSRF defence in depth: cookies are SameSite=Lax and browser requests with a
   // foreign Origin are rejected. Non-browser clients (no Origin) still work.

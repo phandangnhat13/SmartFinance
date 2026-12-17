@@ -901,7 +901,7 @@ describe('AiChatWidget — page context', () => {
     expect(calls.some((call) => call.method === 'POST')).toBe(false);
   });
 
-  it('sends the displayed currency with the message and keeps the range display-only', async () => {
+  it('sends the displayed currency and whole-month anchor with the message', async () => {
     const calls = setupSendingServer();
     renderWidget('/dashboard');
     act(() => {
@@ -918,7 +918,36 @@ describe('AiChatWidget — page context', () => {
 
     expect(await screen.findByText('Đây là câu trả lời theo ngữ cảnh.')).toBeInTheDocument();
     expect(messageCalls(calls, 'c1', 'POST')).toHaveLength(1);
-    // `dateRange` is not part of the assistant API contract.
+    // A calendar month can be asked about; the assistant API accepts `month`.
+    expect(messageCalls(calls, 'c1', 'POST')[0].body).toEqual({
+      content: CONTEXT_PROMPT,
+      currency: 'VND',
+      month: '2026-10',
+    });
+  });
+
+  it('keeps a multi-month range display-only instead of relabelling it', async () => {
+    const calls = setupSendingServer();
+    renderWidget('/analytics');
+    act(() => {
+      openAiChat({
+        prompt: CONTEXT_PROMPT,
+        assistantType: 'ANALYTICS',
+        context: {
+          page: 'analytics',
+          feature: 'trend-chart',
+          label: 'Xu hướng 3 tháng',
+          currency: 'VND',
+          dateRange: { from: '2026-08-01', to: '2026-10-31' },
+        },
+      });
+    });
+    await screen.findByTestId('ai-chat-context');
+
+    const user = userEvent.setup();
+    await user.click(screen.getByTestId('ai-chat-send'));
+
+    expect(await screen.findByText('Đây là câu trả lời theo ngữ cảnh.')).toBeInTheDocument();
     expect(messageCalls(calls, 'c1', 'POST')[0].body).toEqual({
       content: CONTEXT_PROMPT,
       currency: 'VND',

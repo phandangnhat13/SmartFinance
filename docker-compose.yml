@@ -48,6 +48,16 @@ services:
       AI_SERVICE_URL: http://ai:8000
       AI_TIMEOUT_MS: ${AI_TIMEOUT_MS:-3000}
       AI_MODEL_VERSION: ${AI_MODEL_VERSION:-baseline-tfidf-lr-v1}
+      # Optional LLM for the savings assistant and analytics analyst. The API
+      # defaults to `disabled`; forwarding these here means enabling the feature
+      # is an .env change, not an edit to this file.
+      LLM_PROVIDER: ${LLM_PROVIDER:-disabled}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_MODEL: ${LLM_MODEL:-claude-opus-5-5}
+      LLM_BASE_URL: ${LLM_BASE_URL:-https://api.anthropic.com}
+      LLM_TIMEOUT_MS: ${LLM_TIMEOUT_MS:-20000}
+      LLM_MAX_RETRIES: ${LLM_MAX_RETRIES:-1}
+      LLM_MAX_TOKENS: ${LLM_MAX_TOKENS:-1600}
     depends_on:
       db:
         condition: service_healthy

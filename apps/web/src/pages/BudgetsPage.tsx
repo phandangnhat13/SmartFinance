@@ -1,10 +1,11 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { BudgetProgressDto, CategoryDto } from '@smart-finance/shared-types';
-import { AlertTriangle, Pencil, Plus, Trash2, Wallet } from 'lucide-react';
-import { useState } from 'react';
+import { AlertTriangle, Info, Pencil, Plus, Trash2, Wallet } from 'lucide-react';
+import { useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
+import { AskAIAction } from '../components/Explain';
 import {
   Badge,
   ConfirmDialog,
@@ -21,6 +22,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import type { AiChatContext } from '../lib/ai-chat-context';
 import { api, errorMessage } from '../lib/api';
+import { COMMON_CURRENCIES } from '../lib/currencies';
 import { calendarMonthRange, currentMonthRange } from '../lib/date';
 import {
   budgetsRemaining,
@@ -36,6 +38,7 @@ const MONEY_REGEX = /^(?:0|[1-9]\d{0,14})(?:\.\d{1,2})?$/;
 const schema = z.object({
   name: z.string().trim().min(1, 'Nhập tên ngân sách').max(80, 'Tối đa 80 ký tự'),
   categoryId: z.string().optional(),
+  currency: z.string().regex(/^[A-Z]{3}$/, 'Mã tiền tệ gồm 3 chữ cái'),
   limitAmount: z.string().regex(MONEY_REGEX, 'Hạn mức không hợp lệ'),
   thresholds: z
     .string()
@@ -73,15 +76,26 @@ function statusTone(status: BudgetProgressDto['status']): 'emerald' | 'amber' | 
 
 function BudgetActions({
   budget,
+  onDetail,
   onEdit,
   onDelete,
 }: {
   budget: BudgetProgressDto;
+  onDetail: () => void;
   onEdit: () => void;
   onDelete: () => void;
 }) {
   return (
     <div className="flex shrink-0 justify-end gap-1">
+      <button
+        type="button"
+        onClick={onDetail}
+        className="icon-btn"
+        aria-label={`Chi tiết ${budget.name}`}
+        title="Chi tiết"
+      >
+        <Info className="h-4 w-4" />
+      </button>
       <button
         type="button"
         onClick={onEdit}
@@ -122,16 +136,19 @@ export function BudgetsPage() {
   const { user } = useAuth();
   const timezone = user?.timezone ?? 'Asia/Ho_Chi_Minh';
   const defaultMonth = currentMonthRange(timezone).month;
+  const defaultCurrency = user?.defaultCurrency ?? 'VND';
   const queryClient = useQueryClient();
   const isDesktop = useMediaQuery('(min-width: 768px)');
 
   const [month, setMonth] = useState(defaultMonth);
+  const [selectedCurrency, setSelectedCurrency] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<BudgetProgressDto | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<BudgetProgressDto | null>(null);
+  const [detailTarget, setDetailTarget] = useState<BudgetProgressDto | null>(null);
 
   const budgetsQuery = useQuery({
     queryKey: ['budgets', month],
@@ -150,7 +167,13 @@ export function BudgetsPage() {
     formState: { errors, isSubmitting },
   } = useForm<FormValues>({
     resolver: zodResolver(schema),
-    defaultValues: { name: '', categoryId: '', limitAmount: '', thresholds: '80,100' },
+    defaultValues: {
+      name: '',
+      categoryId: '',
+      currency: defaultCurrency,
+      limitAmount: '',
+      thresholds: '80,100',
+    },
   });
 
   const invalidate = async () => {
@@ -165,8 +188,9 @@ export function BudgetsPage() {
         warningThresholds: parseThresholds(values.thresholds),
         ...(values.categoryId ? { categoryId: values.categoryId } : {}),
       };
+      // The currency is fixed at creation; the update endpoint does not accept it.
       if (editing) return api.patch(`/budgets/${editing.id}`, payload);
-      return api.post('/budgets', { ...payload, month });
+      return api.post('/budgets', { ...payload, currency: values.currency, month });
     },
     onSuccess: async () => {
       await invalidate();
@@ -187,7 +211,13 @@ export function BudgetsPage() {
   function openCreate() {
     setEditing(null);
     setFormError(null);
-    reset({ name: '', categoryId: '', limitAmount: '', thresholds: '80,100' });
+    reset({
+      name: '',
+      categoryId: '',
+      currency: defaultCurrency,
+      limitAmount: '',
+      thresholds: '80,100',
+    });
     setFormOpen(true);
   }
 
@@ -197,6 +227,7 @@ export function BudgetsPage() {
     reset({
       name: budget.name,
       categoryId: budget.categoryId ?? '',
+      currency: budget.currency,
       limitAmount: budget.limitAmount,
       thresholds: '80,100',
     });
@@ -212,8 +243,30 @@ export function BudgetsPage() {
     }
   }
 
-  const budgets = budgetsQuery.data?.items ?? [];
-  const currency = user?.defaultCurrency ?? 'VND';
+  const allBudgets = useMemo(() => budgetsQuery.data?.items ?? [], [budgetsQuery.data]);
+  const currencies = useMemo(
+    () => Array.from(new Set(allBudgets.map((budget) => budget.currency))).sort(),
+    [allBudgets],
+  );
+
+  // Every budget is shown in one currency at a time: limits and spending are
+  // never summed across currencies, because there is no exchange rate here.
+  const currency = useMemo(() => {
+    if (selectedCurrency && currencies.includes(selectedCurrency)) return selectedCurrency;
+    if (currencies.includes(defaultCurrency)) return defaultCurrency;
+    return currencies[0] ?? defaultCurrency;
+  }, [selectedCurrency, currencies, defaultCurrency]);
+
+  const budgets = useMemo(
+    () => allBudgets.filter((budget) => budget.currency === currency),
+    [allBudgets, currency],
+  );
+
+  const currencyOptions = useMemo(
+    () => Array.from(new Set([...COMMON_CURRENCIES, defaultCurrency, ...currencies])),
+    [currencies, defaultCurrency],
+  );
+
   const context: AiChatContext = {
     page: 'budgets',
     currency,
@@ -231,6 +284,8 @@ export function BudgetsPage() {
   const totalRemaining = budgets.reduce((sum, budget) => sum + Number(budget.remaining), 0);
   const needsAttention = counts.WARNING + counts.EXCEEDED;
 
+  // The API orders by status and utilization before responding, so the list is
+  // rendered as returned. Filtering by status keeps that order.
   const visibleBudgets =
     statusFilter === 'all' ? budgets : budgets.filter((budget) => budget.status === statusFilter);
 
@@ -246,7 +301,7 @@ export function BudgetsPage() {
         }
       />
 
-      <section className="card mb-4" aria-label="Bộ lọc ngân sách">
+      <section className="filter-bar" aria-label="Bộ lọc ngân sách">
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <div>
             <label className="label" htmlFor="budgetMonth">
@@ -277,9 +332,30 @@ export function BudgetsPage() {
               ))}
             </select>
           </div>
+          <div>
+            <label className="label" htmlFor="budgetCurrency">
+              Tiền tệ
+            </label>
+            <select
+              id="budgetCurrency"
+              className="input"
+              value={currency}
+              onChange={(event) => setSelectedCurrency(event.target.value)}
+            >
+              {currencies.length === 0 ? (
+                <option value={defaultCurrency}>{defaultCurrency}</option>
+              ) : (
+                currencies.map((option) => (
+                  <option key={option} value={option}>
+                    {option}
+                  </option>
+                ))
+              )}
+            </select>
+          </div>
           <div className="flex items-end">
             <p className="text-xs text-ink-muted">
-              {budgets.length} ngân sách trong tháng {month}
+              {budgets.length} ngân sách · {currency} · tháng {month}
             </p>
           </div>
         </div>
@@ -365,6 +441,25 @@ export function BudgetsPage() {
               }}
             />
           </div>
+
+          {needsAttention > 0 ? (
+            <div className="mt-4 flex flex-wrap items-center gap-2 rounded-xl border border-warning-border bg-warning-soft px-3 py-2 text-xs text-warning-strong">
+              <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden />
+              <span>
+                {needsAttention} ngân sách cần chú ý trong tháng {month} — được xếp lên đầu danh
+                sách.
+              </span>
+              {counts.EXCEEDED > 0 && statusFilter !== 'EXCEEDED' ? (
+                <button
+                  type="button"
+                  className="btn-secondary btn-sm"
+                  onClick={() => setStatusFilter('EXCEEDED')}
+                >
+                  Chỉ xem vượt hạn mức
+                </button>
+              ) : null}
+            </div>
+          ) : null}
 
           <section className="mt-4" aria-label="Danh sách ngân sách">
             <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
@@ -470,6 +565,7 @@ export function BudgetsPage() {
                           <td className="px-4 py-3">
                             <BudgetActions
                               budget={budget}
+                              onDetail={() => setDetailTarget(budget)}
                               onEdit={() => openEdit(budget)}
                               onDelete={() => setDeleteTarget(budget)}
                             />
@@ -514,6 +610,7 @@ export function BudgetsPage() {
                       <div className="mt-3 flex justify-end border-t border-line pt-2">
                         <BudgetActions
                           budget={budget}
+                          onDetail={() => setDetailTarget(budget)}
                           onEdit={() => openEdit(budget)}
                           onDelete={() => setDeleteTarget(budget)}
                         />
@@ -545,9 +642,31 @@ export function BudgetsPage() {
               id="budgetName"
               className="input"
               placeholder="Ngân sách ăn uống"
+              aria-invalid={errors.name ? true : undefined}
+              aria-describedby={errors.name ? 'budgetName-error' : undefined}
               {...register('name')}
             />
-            <FieldError message={errors.name?.message} />
+            <FieldError id="budgetName-error" message={errors.name?.message} />
+          </div>
+          <div>
+            <label className="label" htmlFor="budgetCurrencyInput">
+              Tiền tệ (không đổi được sau khi tạo)
+            </label>
+            <select
+              id="budgetCurrencyInput"
+              className="input"
+              disabled={Boolean(editing)}
+              aria-invalid={errors.currency ? true : undefined}
+              aria-describedby={errors.currency ? 'budgetCurrencyInput-error' : undefined}
+              {...register('currency')}
+            >
+              {currencyOptions.map((option) => (
+                <option key={option} value={option}>
+                  {option}
+                </option>
+              ))}
+            </select>
+            <FieldError id="budgetCurrencyInput-error" message={errors.currency?.message} />
           </div>
           <div>
             <label className="label" htmlFor="budgetCategory">
@@ -579,9 +698,11 @@ export function BudgetsPage() {
                 inputMode="decimal"
                 className="input"
                 placeholder="3000000"
+                aria-invalid={errors.limitAmount ? true : undefined}
+                aria-describedby={errors.limitAmount ? 'budgetLimit-error' : undefined}
                 {...register('limitAmount')}
               />
-              <FieldError message={errors.limitAmount?.message} />
+              <FieldError id="budgetLimit-error" message={errors.limitAmount?.message} />
             </div>
             <div>
               <span className="flex items-center gap-1.5">
@@ -602,9 +723,11 @@ export function BudgetsPage() {
                 id="budgetThresholds"
                 className="input"
                 placeholder="80,100"
+                aria-invalid={errors.thresholds ? true : undefined}
+                aria-describedby={errors.thresholds ? 'budgetThresholds-error' : undefined}
                 {...register('thresholds')}
               />
-              <FieldError message={errors.thresholds?.message} />
+              <FieldError id="budgetThresholds-error" message={errors.thresholds?.message} />
             </div>
           </div>
           <div className="flex justify-end gap-2 pt-2">
@@ -616,6 +739,107 @@ export function BudgetsPage() {
             </button>
           </div>
         </form>
+      </Modal>
+
+      <Modal
+        open={detailTarget !== null}
+        title="Chi tiết ngân sách"
+        onClose={() => setDetailTarget(null)}
+        footer={
+          <div className="flex justify-end">
+            <button type="button" className="btn-secondary" onClick={() => setDetailTarget(null)}>
+              Đóng
+            </button>
+          </div>
+        }
+      >
+        {detailTarget ? (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="min-w-0">
+                <p className="text-base font-semibold text-ink">{detailTarget.name}</p>
+                <p className="text-xs text-ink-muted">
+                  {detailTarget.categoryName ?? 'Toàn bộ chi tiêu'} · tháng {month}
+                </p>
+              </div>
+              <Badge tone={statusTone(detailTarget.status)}>
+                {STATUS_LABELS[detailTarget.status]}
+              </Badge>
+            </div>
+
+            <div>
+              <div className="mb-1 flex flex-wrap items-center justify-between gap-1 text-xs text-ink-muted">
+                <span>Đã dùng {Math.round(detailTarget.percentage)}% hạn mức</span>
+                <span>
+                  {formatMoney(detailTarget.spent, currency)} /{' '}
+                  {formatMoney(detailTarget.limitAmount, currency)}
+                </span>
+              </div>
+              <ProgressBar
+                value={detailTarget.percentage}
+                tone={statusTone(detailTarget.status)}
+                label={`Tiến độ ${detailTarget.name}`}
+              />
+            </div>
+
+            <dl className="grid grid-cols-3 gap-2">
+              <div className="rounded-xl bg-surface-muted p-3">
+                <dt className="text-xs text-ink-muted">Hạn mức</dt>
+                <dd className="mt-1 text-sm font-semibold text-ink">
+                  {formatMoney(detailTarget.limitAmount, currency)}
+                </dd>
+              </div>
+              <div className="rounded-xl bg-surface-muted p-3">
+                <dt className="text-xs text-ink-muted">Đã chi</dt>
+                <dd className="mt-1 text-sm font-semibold text-ink">
+                  {formatMoney(detailTarget.spent, currency)}
+                </dd>
+              </div>
+              <div className="rounded-xl bg-surface-muted p-3">
+                <dt className="text-xs text-ink-muted">Còn lại</dt>
+                <dd
+                  className={`mt-1 text-sm font-semibold ${
+                    Number(detailTarget.remaining) < 0 ? 'text-danger' : 'text-ink'
+                  }`}
+                >
+                  {formatMoney(detailTarget.remaining, currency)}
+                </dd>
+              </div>
+            </dl>
+
+            <div>
+              <h3 className="text-sm font-semibold text-ink">Cảnh báo</h3>
+              {detailTarget.alerts.length === 0 ? (
+                <p className="mt-1 text-xs text-ink-muted">
+                  Chưa có cảnh báo: mức chi vẫn dưới các mốc cảnh báo đã đặt.
+                </p>
+              ) : (
+                <ul className="mt-2 space-y-1 rounded-xl bg-warning-soft px-3 py-2 text-xs text-warning-strong">
+                  {detailTarget.alerts.map((alert) => (
+                    <li key={`${alert.threshold}-${alert.message}`} className="flex gap-1.5">
+                      <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" aria-hidden />
+                      <span>{alert.message}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+
+            <AskAIAction
+              prompt={`Giải thích vì sao ngân sách "${detailTarget.name}" đang ở trạng thái ${STATUS_LABELS[detailTarget.status].toLowerCase()} và tôi nên điều chỉnh gì trong tháng này.`}
+              assistantType="ANALYTICS"
+              label="Hỏi AI về ngân sách này"
+              context={{
+                ...context,
+                feature: 'budget-warning',
+                label: 'Ngân sách đang xem',
+                selectedMetric: detailTarget.name,
+                displayedValue: formatMoney(detailTarget.spent, currency),
+                comparisonValue: formatMoney(detailTarget.limitAmount, currency),
+              }}
+            />
+          </div>
+        ) : null}
       </Modal>
 
       <ConfirmDialog

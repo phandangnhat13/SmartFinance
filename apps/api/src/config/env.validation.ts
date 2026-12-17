@@ -22,8 +22,27 @@ export function validateEnv(config: Record<string, unknown>): Record<string, unk
   }
 
   const env = String(config.NODE_ENV ?? 'development');
-  if (env === 'production' && String(config.COOKIE_SECURE) !== 'true') {
-    errors.push('COOKIE_SECURE must be true in production');
+  if (env === 'production') {
+    if (String(config.COOKIE_SECURE) !== 'true') {
+      errors.push('COOKIE_SECURE must be true in production');
+    }
+    // The default is http://localhost:5173, which would reject the real site's
+    // Origin on every state-changing request. Require an explicit allowlist.
+    const webOrigin = String(config.WEB_ORIGIN ?? '').trim();
+    if (!webOrigin) {
+      errors.push('WEB_ORIGIN must be set in production (comma-separated allowed origins)');
+    } else {
+      for (const origin of webOrigin.split(',')) {
+        if (!/^https?:\/\/[^\s]+$/i.test(origin.trim())) {
+          errors.push(`WEB_ORIGIN contains an invalid origin: ${origin.trim()}`);
+        }
+      }
+    }
+  }
+
+  const aiServiceUrl = String(config.AI_SERVICE_URL ?? '').trim();
+  if (aiServiceUrl && !/^https?:\/\/\S+$/i.test(aiServiceUrl)) {
+    errors.push('AI_SERVICE_URL must be an http(s) URL');
   }
 
   // Optional LLM for the savings assistant. Nothing is enabled by default, and

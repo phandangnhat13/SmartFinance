@@ -147,7 +147,13 @@ export function AccountsPage() {
   const accounts = accountsQuery.data?.items ?? [];
   const activeAccounts = accounts.filter((account) => !account.isArchived);
   const archivedCount = accounts.length - activeAccounts.length;
-  const total = activeAccounts.reduce((sum, account) => sum + Number(account.balance), 0);
+  // Balances in different currencies are never added together; each currency
+  // is shown on its own line rather than converted.
+  const currencyTotals = activeAccounts.reduce<Record<string, number>>((totals, account) => {
+    totals[account.currency] = (totals[account.currency] ?? 0) + Number(account.balance);
+    return totals;
+  }, {});
+  const totalEntries = Object.entries(currencyTotals).sort(([a], [b]) => a.localeCompare(b));
 
   return (
     <div>
@@ -163,14 +169,37 @@ export function AccountsPage() {
 
       <section className="card mb-4" aria-label="Tổng quan tài khoản">
         <div className="flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <p className="stat-label">Tổng số dư (tài khoản đang dùng)</p>
-            <p data-numeric className="mt-1 text-3xl font-semibold tracking-tight text-ink">
-              {formatMoney(String(total), user?.defaultCurrency ?? 'VND')}
+          <div className="min-w-0">
+            <p className="stat-label">
+              {totalEntries.length > 1
+                ? 'Tổng số dư theo tiền tệ'
+                : 'Tổng số dư (tài khoản đang dùng)'}
             </p>
+            {totalEntries.length === 0 ? (
+              <p data-numeric className="mt-1 text-3xl font-semibold tracking-tight text-ink">
+                {formatMoney('0', user?.defaultCurrency ?? 'VND')}
+              </p>
+            ) : totalEntries.length === 1 ? (
+              <p data-numeric className="mt-1 text-3xl font-semibold tracking-tight text-ink">
+                {formatMoney(String(totalEntries[0]![1]), totalEntries[0]![0])}
+              </p>
+            ) : (
+              <ul className="mt-1 space-y-0.5">
+                {totalEntries.map(([code, amount]) => (
+                  <li
+                    key={code}
+                    data-numeric
+                    className="text-2xl font-semibold tracking-tight text-ink"
+                  >
+                    {formatMoney(String(amount), code)}
+                  </li>
+                ))}
+              </ul>
+            )}
             <p className="mt-1 text-xs text-ink-muted">
               {activeAccounts.length} tài khoản đang dùng
               {archivedCount > 0 ? ` · ${archivedCount} đã lưu trữ` : ''}
+              {totalEntries.length > 1 ? ' · không quy đổi giữa các tiền tệ' : ''}
             </p>
           </div>
           <label className="flex items-center gap-2 rounded-xl border border-line bg-surface px-3 py-2 text-sm text-ink-secondary">
@@ -295,23 +324,31 @@ export function AccountsPage() {
               id="accountName"
               className="input"
               placeholder="Vietcombank"
+              aria-invalid={errors.name ? true : undefined}
+              aria-describedby={errors.name ? 'accountName-error' : undefined}
               {...register('name')}
             />
-            <FieldError message={errors.name?.message} />
+            <FieldError id="accountName-error" message={errors.name?.message} />
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
               <label className="label" htmlFor="accountType">
                 Loại
               </label>
-              <select id="accountType" className="input" {...register('type')}>
+              <select
+                id="accountType"
+                className="input"
+                aria-invalid={errors.type ? true : undefined}
+                aria-describedby={errors.type ? 'accountType-error' : undefined}
+                {...register('type')}
+              >
                 {ACCOUNT_TYPES.map((type) => (
                   <option key={type} value={type}>
                     {ACCOUNT_TYPE_LABELS[type]}
                   </option>
                 ))}
               </select>
-              <FieldError message={errors.type?.message} />
+              <FieldError id="accountType-error" message={errors.type?.message} />
             </div>
             <div>
               <label className="label" htmlFor="accountCurrency">
@@ -321,9 +358,11 @@ export function AccountsPage() {
                 id="accountCurrency"
                 className="input"
                 maxLength={3}
+                aria-invalid={errors.currency ? true : undefined}
+                aria-describedby={errors.currency ? 'accountCurrency-error' : undefined}
                 {...register('currency')}
               />
-              <FieldError message={errors.currency?.message} />
+              <FieldError id="accountCurrency-error" message={errors.currency?.message} />
             </div>
           </div>
           <div>
@@ -334,9 +373,11 @@ export function AccountsPage() {
               id="initialBalance"
               inputMode="decimal"
               className="input"
+              aria-invalid={errors.initialBalance ? true : undefined}
+              aria-describedby={errors.initialBalance ? 'initialBalance-error' : undefined}
               {...register('initialBalance')}
             />
-            <FieldError message={errors.initialBalance?.message} />
+            <FieldError id="initialBalance-error" message={errors.initialBalance?.message} />
           </div>
           <div className="flex justify-end gap-2 pt-2">
             <button type="button" className="btn-secondary" onClick={() => setFormOpen(false)}>

@@ -88,7 +88,6 @@ function pageMeta(pathname: string): { group: string; label: string } {
 }
 
 const SIDEBAR_KEY = 'sf.sidebar.collapsed';
-
 function readCollapsed(): boolean {
   try {
     return window.localStorage.getItem(SIDEBAR_KEY) === 'true';
@@ -245,6 +244,12 @@ export function AppLayout() {
   const location = useLocation();
   const meta = pageMeta(location.pathname);
 
+  // The document title is the first thing a screen reader announces when a
+  // client-side route changes.
+  useEffect(() => {
+    document.title = `${meta.label} · Smart Finance`;
+  }, [meta.label]);
+
   function toggleCollapsed() {
     setCollapsed((value) => {
       const next = !value;
@@ -305,6 +310,12 @@ export function AppLayout() {
       <a href="#main-content" className="skip-link">
         Bỏ qua điều hướng
       </a>
+
+      {/* Client-side routing replaces the page without a browser navigation, so
+          screen readers are told which page is now on screen. */}
+      <p className="sr-only" aria-live="polite" aria-atomic="true">
+        Đã chuyển đến trang {meta.label}
+      </p>
 
       <aside
         className={cn(
@@ -393,7 +404,8 @@ export function AppLayout() {
 
         <main
           id="main-content"
-          className="mx-auto w-full max-w-content px-4 py-6 sm:px-6 lg:px-8 lg:py-8"
+          tabIndex={-1}
+          className="mx-auto w-full max-w-content px-4 py-6 focus:outline-none sm:px-6 lg:px-8 lg:py-8"
         >
           <Outlet />
         </main>

@@ -33,12 +33,11 @@ import { SavingsRecommendations } from '../components/SavingsRecommendations';
 import { GoalProgressPanel } from '../components/GoalProgressPanel';
 import { useAuth } from '../context/AuthContext';
 import { api, errorMessage } from '../lib/api';
+import { COMMON_CURRENCIES } from '../lib/currencies';
 import { inputToIso, isoToInput, todayInTimeZone } from '../lib/date';
 import { formatDate, formatMoney } from '../lib/format';
 
 const MONEY_REGEX = /^(?:0|[1-9]\d{0,14})(?:\.\d{1,2})?$/;
-
-const COMMON_CURRENCIES = ['VND', 'USD', 'EUR', 'JPY', 'GBP'];
 
 const moneyField = z
   .string()
@@ -80,6 +79,15 @@ const STATUS_TONES: Record<GoalDisplayStatus, 'sky' | 'rose' | 'amber' | 'emeral
   PAUSED: 'amber',
   COMPLETED: 'emerald',
   ARCHIVED: 'slate',
+};
+
+/** Overdue goals come first so the ones that need a decision are never buried. */
+const STATUS_ORDER: Record<GoalDisplayStatus, number> = {
+  OVERDUE: 0,
+  ACTIVE: 1,
+  PAUSED: 2,
+  COMPLETED: 3,
+  ARCHIVED: 4,
 };
 
 function StatusBadge({ goal }: { goal: GoalDto }) {
@@ -145,6 +153,20 @@ export function GoalsPage() {
     () => goals.filter((goal) => goal.currency === currency),
     [goals, currency],
   );
+
+  const sortedGoals = useMemo(
+    () =>
+      visibleGoals
+        .slice()
+        .sort(
+          (a, b) =>
+            STATUS_ORDER[a.displayStatus] - STATUS_ORDER[b.displayStatus] ||
+            b.percentage - a.percentage,
+        ),
+    [visibleGoals],
+  );
+
+  const overdueCount = visibleGoals.filter((goal) => goal.displayStatus === 'OVERDUE').length;
 
   const goalForm = useForm<GoalFormValues>({
     resolver: zodResolver(goalSchema),
@@ -453,18 +475,15 @@ export function GoalsPage() {
             }}
           />
 
-          <SavingsRecommendations currency={currency} timezone={timezone} />
+          {overdueCount > 0 ? (
+            <p className="mb-3 rounded-xl border border-danger-border bg-danger-soft px-3 py-2 text-xs text-danger-strong">
+              {overdueCount} mục tiêu đã quá hạn và được xếp lên đầu danh sách. Bạn có thể tiếp tục
+              góp hoặc cập nhật ngày đích trong phần chi tiết.
+            </p>
+          ) : null}
 
-          <SavingsAssistantPanel
-            currency={currency}
-            onReviewGoal={(goalId) => {
-              const goal = goals.find((item) => item.id === goalId);
-              if (goal) openDetail(goal);
-            }}
-          />
-
-          <div className="grid gap-4 lg:grid-cols-2">
-            {visibleGoals.map((goal) => (
+          <div className="mb-6 grid gap-4 lg:grid-cols-2">
+            {sortedGoals.map((goal) => (
               <article
                 key={goal.id}
                 className={`card ${goal.status === 'ARCHIVED' ? 'opacity-70' : ''}`}
@@ -576,6 +595,16 @@ export function GoalsPage() {
               </article>
             ))}
           </div>
+
+          <SavingsRecommendations currency={currency} timezone={timezone} />
+
+          <SavingsAssistantPanel
+            currency={currency}
+            onReviewGoal={(goalId) => {
+              const goal = goals.find((item) => item.id === goalId);
+              if (goal) openDetail(goal);
+            }}
+          />
         </>
       )}
 
@@ -597,9 +626,11 @@ export function GoalsPage() {
               id="goalName"
               className="input"
               placeholder="Quỹ khẩn cấp"
+              aria-invalid={goalForm.formState.errors.name ? true : undefined}
+              aria-describedby={goalForm.formState.errors.name ? 'goalName-error' : undefined}
               {...goalForm.register('name')}
             />
-            <FieldError message={goalForm.formState.errors.name?.message} />
+            <FieldError id="goalName-error" message={goalForm.formState.errors.name?.message} />
           </div>
           <div>
             <label className="label" htmlFor="goalDescription">
@@ -609,9 +640,16 @@ export function GoalsPage() {
               id="goalDescription"
               className="input min-h-20"
               placeholder="Mục tiêu này dùng cho việc gì?"
+              aria-invalid={goalForm.formState.errors.description ? true : undefined}
+              aria-describedby={
+                goalForm.formState.errors.description ? 'goalDescription-error' : undefined
+              }
               {...goalForm.register('description')}
             />
-            <FieldError message={goalForm.formState.errors.description?.message} />
+            <FieldError
+              id="goalDescription-error"
+              message={goalForm.formState.errors.description?.message}
+            />
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
@@ -623,9 +661,16 @@ export function GoalsPage() {
                 inputMode="decimal"
                 className="input"
                 placeholder="25000000"
+                aria-invalid={goalForm.formState.errors.targetAmount ? true : undefined}
+                aria-describedby={
+                  goalForm.formState.errors.targetAmount ? 'goalTarget-error' : undefined
+                }
                 {...goalForm.register('targetAmount')}
               />
-              <FieldError message={goalForm.formState.errors.targetAmount?.message} />
+              <FieldError
+                id="goalTarget-error"
+                message={goalForm.formState.errors.targetAmount?.message}
+              />
             </div>
             <div>
               <label className="label" htmlFor="goalCurrency">
@@ -635,6 +680,10 @@ export function GoalsPage() {
                 id="goalCurrency"
                 className="input"
                 disabled={Boolean(editing)}
+                aria-invalid={goalForm.formState.errors.currency ? true : undefined}
+                aria-describedby={
+                  goalForm.formState.errors.currency ? 'goalCurrency-error' : undefined
+                }
                 {...goalForm.register('currency')}
               >
                 {goalCurrencyOptions.map((option) => (
@@ -646,7 +695,10 @@ export function GoalsPage() {
               {editing ? (
                 <p className="mt-1 text-xs text-ink-muted">Không thể đổi tiền tệ sau khi tạo.</p>
               ) : null}
-              <FieldError message={goalForm.formState.errors.currency?.message} />
+              <FieldError
+                id="goalCurrency-error"
+                message={goalForm.formState.errors.currency?.message}
+              />
             </div>
             <div>
               <label className="label" htmlFor="goalStartDate">
@@ -657,12 +709,19 @@ export function GoalsPage() {
                 type="date"
                 className="input"
                 disabled={Boolean(editing && editing.contributions.length > 0)}
+                aria-invalid={goalForm.formState.errors.startDate ? true : undefined}
+                aria-describedby={
+                  goalForm.formState.errors.startDate ? 'goalStartDate-error' : undefined
+                }
                 {...goalForm.register('startDate')}
               />
               {editing && editing.contributions.length > 0 ? (
                 <p className="mt-1 text-xs text-ink-muted">Đã khóa vì mục tiêu đã có khoản góp.</p>
               ) : null}
-              <FieldError message={goalForm.formState.errors.startDate?.message} />
+              <FieldError
+                id="goalStartDate-error"
+                message={goalForm.formState.errors.startDate?.message}
+              />
             </div>
             <div>
               <label className="label" htmlFor="goalDate">
@@ -672,9 +731,16 @@ export function GoalsPage() {
                 id="goalDate"
                 type="date"
                 className="input"
+                aria-invalid={goalForm.formState.errors.targetDate ? true : undefined}
+                aria-describedby={
+                  goalForm.formState.errors.targetDate ? 'goalDate-error' : undefined
+                }
                 {...goalForm.register('targetDate')}
               />
-              <FieldError message={goalForm.formState.errors.targetDate?.message} />
+              <FieldError
+                id="goalDate-error"
+                message={goalForm.formState.errors.targetDate?.message}
+              />
             </div>
           </div>
           {editing ? (
@@ -742,9 +808,16 @@ export function GoalsPage() {
                 id="contributionAmount"
                 inputMode="decimal"
                 className="input"
+                aria-invalid={contributionForm.formState.errors.amount ? true : undefined}
+                aria-describedby={
+                  contributionForm.formState.errors.amount ? 'contributionAmount-error' : undefined
+                }
                 {...contributionForm.register('amount')}
               />
-              <FieldError message={contributionForm.formState.errors.amount?.message} />
+              <FieldError
+                id="contributionAmount-error"
+                message={contributionForm.formState.errors.amount?.message}
+              />
             </div>
             <div>
               <label className="label" htmlFor="contributionDate">
@@ -755,17 +828,37 @@ export function GoalsPage() {
                 type="date"
                 max={today}
                 className="input"
+                aria-invalid={contributionForm.formState.errors.contributedAt ? true : undefined}
+                aria-describedby={
+                  contributionForm.formState.errors.contributedAt
+                    ? 'contributionDate-error'
+                    : undefined
+                }
                 {...contributionForm.register('contributedAt')}
               />
-              <FieldError message={contributionForm.formState.errors.contributedAt?.message} />
+              <FieldError
+                id="contributionDate-error"
+                message={contributionForm.formState.errors.contributedAt?.message}
+              />
             </div>
           </div>
           <div>
             <label className="label" htmlFor="contributionNote">
               Ghi chú (tuỳ chọn)
             </label>
-            <input id="contributionNote" className="input" {...contributionForm.register('note')} />
-            <FieldError message={contributionForm.formState.errors.note?.message} />
+            <input
+              id="contributionNote"
+              className="input"
+              aria-invalid={contributionForm.formState.errors.note ? true : undefined}
+              aria-describedby={
+                contributionForm.formState.errors.note ? 'contributionNote-error' : undefined
+              }
+              {...contributionForm.register('note')}
+            />
+            <FieldError
+              id="contributionNote-error"
+              message={contributionForm.formState.errors.note?.message}
+            />
           </div>
           <div className="flex justify-end gap-2 pt-2">
             <button

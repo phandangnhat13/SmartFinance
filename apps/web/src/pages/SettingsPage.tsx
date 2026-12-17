@@ -9,6 +9,7 @@ import { z } from 'zod';
 import { ErrorAlert, FieldError, Modal, PageHeader, PasswordInput } from '../components/ui';
 import { useAuth } from '../context/AuthContext';
 import { api, downloadFile, errorMessage } from '../lib/api';
+import { COMMON_CURRENCIES } from '../lib/currencies';
 
 const profileSchema = z.object({
   displayName: z.string().trim().min(1, 'Nhập tên hiển thị').max(80, 'Tối đa 80 ký tự'),
@@ -35,7 +36,6 @@ const TIMEZONES = [
   'America/New_York',
 ];
 
-const CURRENCIES = ['VND', 'USD', 'EUR', 'JPY', 'SGD'];
 
 export function SettingsPage() {
   const { user, refresh } = useAuth();
@@ -210,7 +210,7 @@ export function SettingsPage() {
                 }
                 {...profileForm.register('defaultCurrency')}
               >
-                {CURRENCIES.map((currency) => (
+                {COMMON_CURRENCIES.map((currency) => (
                   <option key={currency} value={currency}>
                     {currency}
                   </option>
@@ -224,7 +224,7 @@ export function SettingsPage() {
           </div>
           <label
             htmlFor="allowAiResearch"
-            className="flex cursor-pointer items-start gap-3 rounded-xl border border-line bg-surface-muted p-4 transition focus-within:ring-2 focus-within:ring-brand/50"
+            className="flex cursor-pointer items-start gap-3 rounded-xl border border-line bg-surface-muted p-4 transition focus-within:ring-2 focus-within:ring-brand"
           >
             <input
               id="allowAiResearch"

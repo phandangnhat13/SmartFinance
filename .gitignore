@@ -12,6 +12,7 @@ coverage/
 .localdb/
 _extracted/
 exports/
+backups/
 *.jsonl
 *.log
 

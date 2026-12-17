@@ -2,9 +2,9 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import type { SimulationScenario } from '@smart-finance/shared-types';
 import { Transform, Type } from 'class-transformer';
 import { IsIn, IsInt, IsOptional, IsUUID, Matches, Max, Min } from 'class-validator';
+import { CURRENCY_REGEX, toCurrencyCode } from '../../../common/utils/currency';
 import { MONEY_REGEX } from '../../../common/utils/money';
 import { DATE_ONLY_REGEX } from '../../../common/utils/period';
-import { CURRENCY_REGEX } from '../../goals/dto/goal.dto';
 
 const SIMULATION_SCENARIOS: SimulationScenario[] = [
   'MONTHLY_AMOUNT',
@@ -12,9 +12,6 @@ const SIMULATION_SCENARIOS: SimulationScenario[] = [
   'TARGET_AMOUNT',
   'MULTI_GOAL_BUDGET',
 ];
-
-const toCurrencyCode = ({ value }: { value: unknown }) =>
-  typeof value === 'string' ? value.trim().toUpperCase() : value;
 
 export class SavingsProgressQuery {
   @ApiPropertyOptional({ example: 'VND', description: 'Mặc định theo tiền tệ của người dùng' })

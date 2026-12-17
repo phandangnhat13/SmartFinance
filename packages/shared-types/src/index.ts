@@ -104,6 +104,8 @@ export interface BudgetProgressDto {
   name: string;
   categoryId: string | null;
   categoryName: string | null;
+  /** The limit and every amount in this row are denominated in this currency. */
+  currency: string;
   periodStart: string;
   periodEnd: string;
   limitAmount: string;
@@ -148,6 +150,8 @@ export interface GoalContributionDto {
 export interface AnalyticsSummaryDto {
   from: string;
   to: string;
+  /** Every figure in this summary is denominated in this currency. */
+  currency: string;
   income: string;
   expense: string;
   net: string;
@@ -644,6 +648,8 @@ export interface BudgetAnalyticsItemDto {
   name: string;
   categoryId: string | null;
   categoryName: string | null;
+  /** The limit and every amount in this row are denominated in this currency. */
+  currency: string;
   limitAmount: string;
   spent: string;
   remaining: string;
@@ -680,7 +686,7 @@ export interface AnalyticsBudgetsDto {
   /** Today's date in the user's timezone, used for elapsed-day calculations. */
   asOf: string;
   monthStatus: AnalyticsPeriodStatus;
-  /** The budget limit has no currency column; it is read in this currency. */
+  /** Only budgets stored in this currency are returned; limits are read in it. */
   assumesLimitCurrency: string;
   summary: {
     budgetCount: number;

@@ -175,6 +175,7 @@ export class AiConversationsService {
             {
               message: dto.content,
               ...(dto.currency ? { currency: dto.currency } : {}),
+              ...(dto.month ? { month: dto.month } : {}),
             },
             history,
           );

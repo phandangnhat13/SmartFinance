@@ -227,9 +227,10 @@ export function AnalyticsBudgetPanel({
       )}
 
       <p className="mt-3 text-xs text-ink-muted">
-        Ngân sách không lưu loại tiền tệ: hạn mức được đọc theo {currency} và chỉ chi tiêu cùng loại
-        tiền được tính. Hệ thống không tự thay đổi ngân sách. Trạng thái dựa trên các ngưỡng cảnh
-        báo của chính ngân sách (thấp nhất dưới 100%) và ngày kết thúc kỳ.
+        Chỉ ngân sách được lập bằng {currency} được hiển thị và chỉ chi tiêu cùng loại tiền được
+        tính; ngân sách loại tiền khác không được quy đổi. Hệ thống không tự thay đổi ngân sách.
+        Trạng thái dựa trên các ngưỡng cảnh báo của chính ngân sách (thấp nhất dưới 100%) và ngày
+        kết thúc kỳ.
       </p>
     </section>
   );
