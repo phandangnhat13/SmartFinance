@@ -5,6 +5,7 @@ import {
   monthOf,
   monthsEndingBefore,
 } from '../apps/api/src/modules/analytics-forecast/forecast-engine';
+import { buildSpendingProfile } from '../apps/api/src/modules/insights/spending-profile';
 import { buildDemoData, DEMO_CASH_OPENING } from './demo-data';
 
 const TZ = 'Asia/Ho_Chi_Minh';
@@ -74,4 +75,36 @@ describe('buildDemoData', () => {
       expect(types.get(item.slug)).toBe(item.type);
     });
   });
+
+  it.each(DATES.flatMap((iso) => [3, 6].map((count) => [iso, count] as const)))(
+    'holds exactly four recurring payments at %s over %i months',
+    (iso, count) => {
+      const now = new Date(iso);
+      const names = new Map(AI_TAXONOMY.map((item) => [item.slug, item.name]));
+      const transactions = buildDemoData(now).transactions.map((item) => ({
+        type: item.type,
+        amount: String(item.amount),
+        description: item.description,
+        occurredAt: item.occurredAt,
+        categoryId: item.slug,
+        category: { name: names.get(item.slug) ?? '', slug: item.slug },
+      }));
+      const { categories } = buildSpendingProfile(transactions, {
+        months: monthsEndingBefore(monthOf(now, TZ), count),
+        timezone: TZ,
+      });
+
+      expect(
+        categories
+          .flatMap((category) => category.recurringPayments)
+          .map((item) => [item.description, item.amount, item.occurrences])
+          .sort(),
+      ).toEqual([
+        ['Cước internet', '250000.00', count],
+        ['Gói nghe nhạc', '59000.00', count],
+        ['Học phí tiếng Anh', '500000.00', count],
+        ['Tiền thuê nhà', '6000000.00', count],
+      ]);
+    },
+  );
 });

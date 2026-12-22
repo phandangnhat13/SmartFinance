@@ -11,7 +11,7 @@ function createPrismaMock() {
         defaultCurrency: 'VND',
       }),
     },
-    transaction: { groupBy: jest.fn() },
+    transaction: { groupBy: jest.fn(), findMany: jest.fn().mockResolvedValue([]) },
     category: { findMany: jest.fn().mockResolvedValue([]) },
     $queryRaw: jest.fn().mockResolvedValue([]),
   };
@@ -310,5 +310,62 @@ describe('InsightsService.categories', () => {
       notableIncrease: false,
       isNewSpending: false,
     });
+  });
+});
+
+describe('InsightsService.spendingProfile', () => {
+  // 2026-12-01 00:30 in Asia/Ho_Chi_Minh, still November in UTC.
+  beforeEach(() => jest.useFakeTimers({ now: new Date('2026-11-30T17:30:00.000Z') }));
+  afterEach(() => jest.useRealTimers());
+
+  it('reads the six completed months of one user and currency, without transfers', async () => {
+    const prisma = createPrismaMock();
+
+    const result = await createService(prisma).spendingProfile('user-1', {});
+
+    expect(prisma.transaction.findMany).toHaveBeenCalledTimes(1);
+    expect(prisma.transaction.findMany.mock.calls[0][0].where).toEqual({
+      userId: 'user-1',
+      currency: 'VND',
+      type: { in: ['INCOME', 'EXPENSE'] },
+      occurredAt: {
+        gte: new Date('2026-05-31T17:00:00.000Z'),
+        lt: new Date('2026-11-30T17:00:00.000Z'),
+      },
+    });
+    expect(result).toMatchObject({
+      currency: 'VND',
+      timezone: 'Asia/Ho_Chi_Minh',
+      status: 'insufficient_data',
+      reason: 'no_complete_months',
+      windowMonths: ['2026-06', '2026-07', '2026-08', '2026-09', '2026-10', '2026-11'],
+      categories: [],
+    });
+  });
+
+  it('honours the requested months and currency', async () => {
+    const prisma = createPrismaMock();
+    prisma.transaction.findMany.mockResolvedValue(
+      ['2026-09-10', '2026-10-10', '2026-11-10'].map((date) => ({
+        type: 'EXPENSE',
+        amount: new Prisma.Decimal('12.50'),
+        description: 'Netflix',
+        occurredAt: new Date(`${date}T05:00:00.000Z`),
+        categoryId: null,
+        category: null,
+      })),
+    );
+
+    const result = await createService(prisma).spendingProfile('user-1', {
+      currency: 'usd',
+      months: 3,
+    });
+
+    expect(prisma.transaction.findMany.mock.calls[0][0].where.currency).toBe('USD');
+    expect(result.windowMonths).toEqual(['2026-09', '2026-10', '2026-11']);
+    expect(result.assumptions[0]).toContain('3 tháng');
+    expect(result.categories).toMatchObject([
+      { categoryId: null, typicalMonthly: '12.50', recurringMonthly: '12.50', trend: null },
+    ]);
   });
 });

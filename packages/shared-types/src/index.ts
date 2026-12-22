@@ -1165,6 +1165,76 @@ export interface SavingsRecommendationsDto {
 }
 
 /**
+ * Spending profile: how much the user usually spends per category.
+ *
+ * Every figure comes from completed calendar months with recorded activity, in
+ * one currency. Nothing is forecast, no LLM is involved and nothing is stored.
+ */
+
+/** How easily spending in a category can be reduced. A product rule, not advice. */
+export type SpendingClass = 'essential' | 'mixed' | 'discretionary' | 'unclassified';
+
+export interface SpendingTrendDto {
+  /** Median of the three older months. */
+  previousMonthly: string;
+  /** Median of the three most recent completed months. */
+  recentMonthly: string;
+  changeAmount: string;
+  /** Null when the older months had no typical spending to compare with. */
+  changePercent: number | null;
+  direction: 'up' | 'down' | 'stable';
+}
+
+/** A monthly payment that is still running at the end of the analysed window. */
+export interface RecurringPaymentDto {
+  /** Description of the latest payment, exactly as the user recorded it. */
+  description: string;
+  /** Amount of the latest payment. */
+  amount: string;
+  /** Amount before the price changed; null when it did not change. */
+  previousAmount: string | null;
+  occurrences: number;
+  /** Calendar dates in the user's timezone (YYYY-MM-DD). */
+  firstPaidOn: string;
+  lastPaidOn: string;
+}
+
+export interface SpendingProfileCategoryDto {
+  /** Null for transactions without a category. */
+  categoryId: string | null;
+  categoryName: string;
+  spendingClass: SpendingClass;
+  /** Median of the analysed months. */
+  typicalMonthly: string;
+  /** Lower quartile: the amount of a month that was really recorded. */
+  lowerQuartileMonthly: string;
+  monthsWithSpending: number;
+  /** One entry per analysed month, oldest first; "0.00" is a measured zero. */
+  monthlyTotals: Array<{ month: string; amount: string }>;
+  /** Null unless six completed months have data. */
+  trend: SpendingTrendDto | null;
+  /** Sum of `recurringPayments[].amount`. */
+  recurringMonthly: string;
+  recurringPayments: RecurringPaymentDto[];
+}
+
+export interface SpendingProfileDto {
+  currency: string;
+  timezone: string;
+  generatedAt: string;
+  status: 'available' | 'insufficient_data';
+  reason: 'no_complete_months' | 'too_few_months' | null;
+  /** The completed months that were looked at, oldest first (YYYY-MM). */
+  windowMonths: string[];
+  /** Those with at least one income or expense; the others are "no data". */
+  analyzedMonths: string[];
+  /** Highest typical spending first; empty when data is insufficient. */
+  categories: SpendingProfileCategoryDto[];
+  assumptions: string[];
+  limitations: string[];
+}
+
+/**
  * Savings progress tracking and plan adjustment (M2d).
  *
  * Progress is measured from the contributions actually recorded (never

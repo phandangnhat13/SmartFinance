@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
+import type { SpendingProfileDto } from '@smart-finance/shared-types';
 import { Prisma } from '@prisma/client';
 import { DateTime } from 'luxon';
 import { PrismaService } from '../../common/prisma/prisma.service';
@@ -9,7 +10,15 @@ import {
   MonthPeriod,
   resolveMonthPeriod,
 } from '../../common/utils/period';
-import { InsightsQuery, MonthlyInsightsQuery } from './dto/insights.query';
+import { monthsEndingBefore } from '../analytics-forecast/forecast-engine';
+import { InsightsQuery, MonthlyInsightsQuery, SpendingProfileQuery } from './dto/insights.query';
+import { MAX_ANALYSIS_MONTHS } from './savings-recommendation';
+import {
+  buildSpendingProfile,
+  profileAssumptions,
+  profileLimitations,
+  type ProfileTransaction,
+} from './spending-profile';
 
 const DEFAULT_TIMEZONE = 'Asia/Ho_Chi_Minh';
 const DEFAULT_CURRENCY = 'VND';
@@ -244,6 +253,47 @@ export class InsightsService {
       estimated: false as const,
       thresholds: { notableIncreasePercent: NOTABLE_INCREASE_PERCENT },
       items,
+    };
+  }
+
+  /**
+   * Typical spending, trend and recurring payments per category over the last
+   * completed months. The running month is left out, like in the savings
+   * capacity, so both describe the same period.
+   */
+  async spendingProfile(userId: string, query: SpendingProfileQuery): Promise<SpendingProfileDto> {
+    const { timezone, defaultCurrency } = await this.getContext(userId);
+    const currency = this.resolveCurrency(query.currency, defaultCurrency);
+    const currentMonth = this.currentMonth(timezone);
+    const months = monthsEndingBefore(currentMonth, query.months ?? MAX_ANALYSIS_MONTHS);
+
+    const transactions = await this.prisma.transaction.findMany({
+      where: {
+        userId,
+        currency,
+        type: { in: ['INCOME', 'EXPENSE'] },
+        occurredAt: {
+          gte: this.resolveMonth(months[0], timezone).start,
+          lt: this.resolveMonth(currentMonth, timezone).start,
+        },
+      },
+      select: {
+        type: true,
+        amount: true,
+        description: true,
+        occurredAt: true,
+        categoryId: true,
+        category: { select: { name: true, slug: true } },
+      },
+    });
+
+    return {
+      currency,
+      timezone,
+      generatedAt: new Date().toISOString(),
+      ...buildSpendingProfile(transactions as ProfileTransaction[], { months, timezone }),
+      assumptions: profileAssumptions(months.length),
+      limitations: profileLimitations(),
     };
   }
 

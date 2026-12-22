@@ -47,6 +47,10 @@ giải thích số liệu, và **phân loại giao dịch bằng AI** (đề xu�
 - **Insights**: tổng quan tháng hiện tại (gồm tỷ lệ tiết kiệm, so với tháng trước), chuỗi
   nhiều tháng, biến động theo danh mục, **đề xuất mức tiết kiệm hàng tháng** (M2c) từ dữ liệu
   các tháng đã hoàn tất.
+- **Hồ sơ chi tiêu** (`GET /insights/spending-profile`, chưa có giao diện): với mỗi danh mục
+  trong 6 tháng đã kết thúc, tính trung vị, tứ phân vị dưới, xu hướng 3 tháng gần nhất so với
+  3 tháng trước, khoản định kỳ hàng tháng và nhóm thiết yếu/hỗn hợp/linh hoạt. Dưới 3 tháng có
+  dữ liệu thì trả `insufficient_data`. Thuần quy tắc, không dùng LLM, không ghi dữ liệu.
 - **Xu hướng nâng cao (M3a)**: overview/trends/income/expenses/period-comparison theo kỳ
   tháng, quý, năm hoặc khoảng tùy chọn; tháng không có giao dịch hiển thị là "không có dữ liệu".
   Kỳ đang diễn ra được so với đúng số ngày đã trôi qua của kỳ trước (`partial: true`).
@@ -164,7 +168,7 @@ Các module API chính trong `apps/api/src/modules/`:
 | `analytics-category-budget`              | Categories, budgets, budget-pace                                      |
 | `analytics-forecast`                     | Dự báo thu/chi/dòng tiền/số dư cuối tháng                             |
 | `analytics-financial-health`             | Điểm sức khỏe tài chính, breakdown, lịch sử                           |
-| `insights`                               | Insights tháng, theo danh mục, đề xuất tiết kiệm (M2c)                |
+| `insights`                               | Insights tháng, danh mục, hồ sơ chi tiêu, đề xuất tiết kiệm (M2c)     |
 | `savings`                                | Tiến độ tiết kiệm, lịch sử đóng góp, mô phỏng, điều chỉnh (M2d)       |
 | `ai`                                     | Phân loại giao dịch, feedback, hai trợ lý AI, hội thoại, LLM provider |
 

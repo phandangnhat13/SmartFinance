@@ -7,6 +7,7 @@ import {
   InsightsQuery,
   MonthlyInsightsQuery,
   SavingsRecommendationQuery,
+  SpendingProfileQuery,
 } from './dto/insights.query';
 import { InsightsService } from './insights.service';
 import { SavingsRecommendationService } from './savings-recommendation.service';
@@ -40,6 +41,15 @@ export class InsightsController {
   @ApiOperation({ summary: 'Chi tiêu theo danh mục và so sánh với tháng trước' })
   categories(@CurrentUser() current: AuthenticatedUser, @Query() query: InsightsQuery) {
     return this.insightsService.categories(current.id, query);
+  }
+
+  @Get('spending-profile')
+  @ApiOperation({
+    summary:
+      'Hồ sơ chi tiêu theo danh mục: mức thường thấy, mức thấp, xu hướng và khoản định kỳ (chỉ đọc)',
+  })
+  spendingProfile(@CurrentUser() current: AuthenticatedUser, @Query() query: SpendingProfileQuery) {
+    return this.insightsService.spendingProfile(current.id, query);
   }
 
   @Get('savings-recommendations')

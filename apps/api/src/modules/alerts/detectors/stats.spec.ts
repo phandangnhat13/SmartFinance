@@ -1,5 +1,5 @@
 import { Prisma } from '@prisma/client';
-import { median, medianAbsoluteDeviation, robustStats, robustZ } from './stats';
+import { lowerQuartile, median, medianAbsoluteDeviation, robustStats, robustZ } from './stats';
 
 const d = (value: string | number) => new Prisma.Decimal(value);
 
@@ -25,6 +25,25 @@ describe('median', () => {
 
   it('throws on an empty list instead of returning a misleading value', () => {
     expect(() => median([])).toThrow('median() requires at least one value');
+  });
+});
+
+describe('lowerQuartile', () => {
+  it.each([
+    [[7], '7'],
+    [[5, 3], '3'],
+    [[5, 3, 9], '3'],
+    [[4, 3, 2, 1], '1'],
+    [[5, 4, 3, 2, 1], '2'],
+    [[6, 5, 4, 3, 2, 1], '2'],
+    [[8, 7, 6, 5, 4, 3, 2, 1], '2'],
+    [[9, 8, 7, 6, 5, 4, 3, 2, 1], '3'],
+  ])('returns an observed value of %j', (values, expected) => {
+    expect(lowerQuartile(values.map(d)).toFixed(0)).toBe(expected);
+  });
+
+  it('throws on an empty list', () => {
+    expect(() => lowerQuartile([])).toThrow('lowerQuartile() requires at least one value');
   });
 });
 

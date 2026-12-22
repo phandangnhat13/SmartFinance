@@ -16,6 +16,16 @@ export function median(values: readonly Prisma.Decimal[]): Prisma.Decimal {
   return sorted[middle - 1].plus(sorted[middle]).dividedBy(2);
 }
 
+/**
+ * Lower quartile by the nearest-rank method. Unlike interpolation it always
+ * returns one of the values, so it can be explained as something that happened.
+ */
+export function lowerQuartile(values: readonly Prisma.Decimal[]): Prisma.Decimal {
+  if (values.length === 0) throw new Error('lowerQuartile() requires at least one value');
+  const sorted = [...values].sort((a, b) => a.comparedTo(b));
+  return sorted[Math.ceil(sorted.length / 4) - 1];
+}
+
 export function medianAbsoluteDeviation(
   values: readonly Prisma.Decimal[],
   center: Prisma.Decimal,

@@ -1,4 +1,5 @@
 import type { SimulationScenario } from '@smart-finance/shared-types';
+import { foldText } from '../../../common/utils/text';
 
 /**
  * Deterministic Vietnamese scenario parser (M2e phase 3).
@@ -43,17 +44,8 @@ const EMPTY: ScenarioInterpretation = {
   looksLikeScenario: false,
 };
 
-/** Diacritic-insensitive, lower-cased copy used only for keyword matching. */
-export function normalizeText(value: string): string {
-  return value
-    .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
-    .replace(/đ/g, 'd')
-    .replace(/Đ/g, 'D')
-    .toLowerCase()
-    .replace(/\s+/g, ' ')
-    .trim();
-}
+/** Name used by both assistants for the shared accent-folding helper. */
+export const normalizeText = foldText;
 
 /** Money candidates in a Vietnamese sentence, in the order they appear. */
 export function extractAmounts(message: string): number[] {
