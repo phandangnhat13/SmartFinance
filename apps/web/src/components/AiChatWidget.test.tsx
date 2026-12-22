@@ -10,9 +10,10 @@ import type {
   AiStoredSavingsReplyDto,
   SingleGoalSimulationDto,
 } from '@smart-finance/shared-types';
-import { MemoryRouter, useNavigate } from 'react-router-dom';
+import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { openAiChat } from '../lib/ai-chat-events';
+import { makePlan } from '../test/savings-plan.fixture';
 import { AiChatWidget } from './AiChatWidget';
 
 interface RecordedCall {
@@ -836,6 +837,96 @@ describe('AiChatWidget — stored AI metadata', () => {
     expect(within(reply).getAllByText('Mục tiêu Du lịch', { exact: false }).length).toBeGreaterThan(
       0,
     );
+  });
+});
+
+describe('AiChatWidget — savings plan', () => {
+  const CONFIRM = 'Đúng, lập kế hoạch có 20.000.000 ₫ trong 6 tháng cho Mua laptop';
+
+  /** Answers the first message with a reading and the second with the plan. */
+  function setupPlanServer() {
+    const conversation = makeConversation({ assistantType: 'SAVINGS' });
+    const stored: AiMessageDto[] = [];
+    return setupServer((call) => {
+      if (call.path === '/ai/conversations') {
+        return json(call.method === 'POST' ? conversation : paged([] as AiConversationDto[]));
+      }
+      if (call.path === '/ai/conversations/c1/messages' && call.method === 'GET') {
+        return json(paged(stored));
+      }
+      const second = Math.floor(stored.length / 2) + 1;
+      const at = (offset: number) => `2026-12-23T03:0${second}:0${offset}.000Z`;
+      const metadata =
+        stored.length === 0
+          ? savingsMetadata({
+              intent: 'PLAN',
+              scenario: null,
+              references: [],
+              planConfirmation: {
+                name: 'Mua laptop',
+                targetAmount: '20000000.00',
+                targetDate: '2027-06-23',
+                months: 6,
+                currency: 'VND',
+                confirmationMessage: CONFIRM,
+              },
+            })
+          : savingsMetadata({
+              intent: 'PLAN',
+              scenario: null,
+              references: [],
+              plan: makePlan(),
+            });
+      stored.push(
+        userMessage('c1', String(call.body?.content), at(0)),
+        assistantMessage('c1', `Trả lời ${second}`, metadata, at(1)),
+      );
+      const [user, assistant] = stored.slice(-2);
+      return json({ userMessage: user, assistantMessage: assistant });
+    });
+  }
+
+  function renderOnGoals() {
+    function LocationProbe() {
+      const { pathname, state } = useLocation();
+      return <pre data-testid="location">{JSON.stringify({ pathname, state })}</pre>;
+    }
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter initialEntries={['/goals']}>
+          <AiChatWidget />
+          <LocationProbe />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+  }
+
+  it('confirms the reading, shows the plan and only pre-fills forms', async () => {
+    const calls = setupPlanServer();
+    renderOnGoals();
+    const user = await openWidget();
+    await user.type(screen.getByTestId('ai-chat-input'), 'Tiết kiệm 20 triệu mua laptop 6 tháng');
+    await user.click(screen.getByTestId('ai-chat-send'));
+
+    const reading = await screen.findByTestId('savings-plan-confirmation');
+    expect(reading).toHaveTextContent('6 tháng, đến 23/06/2027');
+    await user.click(within(reading).getByRole('button', { name: 'Đúng, lập kế hoạch' }));
+
+    const card = await screen.findByTestId('savings-plan-card');
+    const sent = calls.filter((call) => call.method === 'POST' && call.path.endsWith('/messages'));
+    expect(sent[1].body).toEqual({ content: CONFIRM, currency: 'VND' });
+    // The question was answered, so it can no longer be confirmed.
+    expect(screen.queryByRole('button', { name: 'Đúng, lập kế hoạch' })).not.toBeInTheDocument();
+
+    const before = calls.length;
+    await user.click(within(card).getByRole('button', { name: 'Đặt ngân sách Mua sắm' }));
+    expect(JSON.parse(screen.getByTestId('location').textContent ?? '')).toMatchObject({
+      pathname: '/budgets',
+      state: { budgetPrefill: { categoryId: 'shopping-id', limitAmount: '1500000.00' } },
+    });
+    // The chat makes room for the form, and nothing was written.
+    expect(screen.queryByTestId('ai-chat-widget')).not.toBeInTheDocument();
+    expect(calls.slice(before).filter((call) => call.method !== 'GET')).toEqual([]);
   });
 });
 

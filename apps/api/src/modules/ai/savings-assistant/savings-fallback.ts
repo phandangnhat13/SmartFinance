@@ -1,9 +1,15 @@
 import type {
   SavingsChatIntent,
+  SavingsPlanCutDto,
+  SavingsPlanDto,
+  SavingsPlanOptionDto,
   SavingsExplanationSectionDto,
   SavingsSimulationDto,
   SavingsSuggestionDto,
+  SpendingClass,
+  SpendingProfileCategoryDto,
 } from '@smart-finance/shared-types';
+import { ADVISOR_RULES } from '../../savings/savings-advisor';
 import {
   type SavingsAiContext,
   evidenceCatalog,
@@ -240,6 +246,13 @@ export function fallbackChatReply(
         referenceKeys: ['capacity', 'income', 'expense', 'safety_buffer'],
       };
     }
+    case 'HEALTH':
+      return {
+        reply:
+          'Câu hỏi về sức khỏe tài chính do trợ lý Phân tích tài chính trả lời, vì điểm sức khỏe được tính ở đó. ' +
+          'Bạn hãy chọn trợ lý Phân tích và hỏi lại câu này.',
+        referenceKeys: [],
+      };
     case 'UNSUPPORTED':
       return {
         reply:
@@ -261,6 +274,162 @@ export function fallbackChatReply(
         referenceKeys: [],
       };
   }
+}
+
+const CLASS_LABELS: Record<SpendingClass, string> = {
+  essential: 'thiết yếu',
+  mixed: 'hỗn hợp',
+  discretionary: 'linh hoạt',
+  unclassified: 'chưa phân nhóm',
+};
+const PERCENT = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 });
+const ESTIMATE_NOTE =
+  'Đây là ước tính từ các giao dịch đã ghi nhận, không phải cam kết, và chưa có gì được lưu.';
+
+function cutList(cuts: SavingsPlanCutDto[], currency: string): string {
+  return cuts
+    .slice(0, 4)
+    .map((cut) => `${cut.categoryName} tối đa ${formatAmount(cut.cutMonthly, currency)}`)
+    .join(', ');
+}
+
+function alternative(option: SavingsPlanOptionDto, currency: string): string {
+  const monthly = `${formatAmount(option.requiredMonthly, currency)}/tháng`;
+  switch (option.kind) {
+    case 'LONGER_WITH_CUTS':
+      return `kéo dài đến ${option.months} tháng, góp ${monthly} và có giảm chi`;
+    case 'LONGER_WITHOUT_CUTS':
+      return `kéo dài đến ${option.months} tháng, góp ${monthly} mà không cần giảm chi`;
+    default:
+      return `giữ thời hạn và hạ mục tiêu xuống ${formatAmount(option.targetAmount, currency)}`;
+  }
+}
+
+/** The finished plan in words. Every figure is copied from `plan`. */
+export function fallbackPlanReply(plan: SavingsPlanDto): string {
+  const { currency, request, capacity } = plan;
+  const [requested, ...alternatives] = plan.options;
+  if (!request || !requested) return fallbackSpendLessReply(plan, []);
+
+  const goal =
+    `Để có ${formatAmount(request.targetAmount, currency)}${request.name ? ` cho “${request.name}”` : ''} ` +
+    `trước ${formatDateDisplay(request.targetDate)}, bạn cần để dành ` +
+    `${formatAmount(requested.requiredMonthly, currency)}/tháng trong ${request.months} tháng.`;
+  if (capacity === null) {
+    return (
+      `${goal} Chưa đủ dữ liệu thu nhập của các tháng đã kết thúc để đánh giá mức này có vừa sức hay không. ` +
+      ESTIMATE_NOTE
+    );
+  }
+
+  const available = `${formatAmount(capacity.availableMonthly, currency)}/tháng`;
+  const verdict = (() => {
+    switch (requested.result) {
+      case 'ACHIEVABLE':
+        return `Mức này nằm trong khả năng hiện tại, khoảng ${available} sau khi giữ lại ${capacity.safetyBufferPercent}% dự phòng.`;
+      case 'ACHIEVABLE_WITH_CUTS':
+        return (
+          `Khả năng hiện tại là khoảng ${available}, nên bạn cần giảm chi thêm khoảng ` +
+          `${formatAmount(requested.cutNeededMonthly, currency)}/tháng.`
+        );
+      case 'TIGHT':
+        return (
+          `Khả năng hiện tại là khoảng ${available}. Kể cả khi giảm hết mức gợi ý ` +
+          `(${formatAmount(plan.totalCutMonthly, currency)}/tháng), mỗi tháng vẫn phải lấy ` +
+          `${formatAmount(requested.bufferUsedMonthly, currency)} từ khoản dự phòng.`
+        );
+      default:
+        return (
+          `Khả năng hiện tại là khoảng ${available}. Kể cả khi giảm hết mức gợi ý và dùng cả khoản dự phòng, ` +
+          `mỗi tháng vẫn thiếu ${formatAmount(requested.shortfallMonthly, currency)}, nên thời hạn này chưa khả thi.`
+        );
+    }
+  })();
+
+  return [
+    goal,
+    verdict,
+    requested.result !== 'ACHIEVABLE' && plan.cuts.length > 0
+      ? `Khoản có thể giảm mỗi tháng: ${cutList(plan.cuts, currency)}.`
+      : '',
+    alternatives.length > 0
+      ? `Phương án khác: ${alternatives.map((option) => alternative(option, currency)).join('; ')}.`
+      : '',
+    ...plan.warnings,
+    ESTIMATE_NOTE,
+  ]
+    .filter(Boolean)
+    .join(' ');
+}
+
+/** Where spending could give way, without any target. */
+export function fallbackSpendLessReply(
+  plan: SavingsPlanDto,
+  categories: readonly SpendingProfileCategoryDto[],
+): string {
+  const { currency } = plan;
+  if (plan.status !== 'available') {
+    return `Chưa đủ dữ liệu để gợi ý giảm chi. ${plan.warnings.join(' ')}`.trim();
+  }
+  const rising = categories
+    .filter((category) => category.trend?.direction === 'up' && category.trend.changePercent)
+    .slice(0, 3)
+    .map(
+      (category) =>
+        `${category.categoryName} (tăng ${PERCENT.format(category.trend!.changePercent!)}%)`,
+    );
+  return [
+    plan.cuts.length > 0
+      ? `Dựa trên ${plan.monthsAnalyzed} tháng đã kết thúc, bạn có thể giảm tối đa khoảng ` +
+        `${formatAmount(plan.totalCutMonthly, currency)}/tháng: ${plan.cuts
+          .slice(0, 4)
+          .map(
+            (cut) =>
+              `${cut.categoryName} thường chi ${formatAmount(cut.typicalMonthly, currency)}, ` +
+              `có thể giữ ở mức ${formatAmount(cut.limitMonthly, currency)}`,
+          )
+          .join('; ')}.`
+      : plan.cutsWithheld === null
+        ? 'Hệ thống chưa thấy khoản nào có thể giảm thêm mà không xuống dưới mức chi thấp bạn từng có.'
+        : '',
+    rising.length > 0 ? `Đang tăng so với 3 tháng trước đó: ${rising.join(', ')}.` : '',
+    ...plan.warnings,
+    ESTIMATE_NOTE,
+  ]
+    .filter(Boolean)
+    .join(' ');
+}
+
+/** Answers "why this category?" with its own figures and the rule that applied. */
+export function fallbackCategoryReply(
+  category: SpendingProfileCategoryDto,
+  cut: SavingsPlanCutDto | null,
+  currency: string,
+): string {
+  const { trend } = category;
+  const facts =
+    `${category.categoryName}: thường chi ${formatAmount(category.typicalMonthly, currency)}/tháng, ` +
+    `tháng thấp ở mức ${formatAmount(category.lowerQuartileMonthly, currency)}` +
+    (Number(category.recurringMonthly) > 0
+      ? `, trong đó khoản định kỳ là ${formatAmount(category.recurringMonthly, currency)}`
+      : '') +
+    '.';
+  const direction =
+    trend === null
+      ? ''
+      : trend.direction === 'stable' || trend.changePercent === null
+        ? '3 tháng gần nhất khá ổn định so với 3 tháng trước đó.'
+        : `3 tháng gần nhất ${trend.direction === 'up' ? 'tăng' : 'giảm'} ` +
+          `${PERCENT.format(Math.abs(trend.changePercent))}% so với 3 tháng trước đó.`;
+  const rule = cut
+    ? `Đây là nhóm ${CLASS_LABELS[cut.spendingClass]}, được gợi ý giảm tối đa ${cut.capPercent}% phần không định kỳ. ` +
+      (cut.limitedBy === 'CAP'
+        ? `Vì vậy mức giảm tối đa là ${formatAmount(cut.cutMonthly, currency)}.`
+        : `Mức giảm dừng ở ${formatAmount(cut.cutMonthly, currency)} để không xuống dưới tháng chi thấp bạn từng có.`)
+    : ADVISOR_RULES.capPercent[category.spendingClass] === 0
+      ? `Hệ thống không gợi ý giảm khoản này vì thuộc nhóm ${CLASS_LABELS[category.spendingClass]}.`
+      : 'Hiện chưa có dư địa để giảm khoản này mà không xuống dưới tháng chi thấp bạn từng có.';
+  return [facts, direction, rule, ESTIMATE_NOTE].filter(Boolean).join(' ');
 }
 
 export function fallbackScenarioExplanation(simulation: SavingsSimulationDto): string {

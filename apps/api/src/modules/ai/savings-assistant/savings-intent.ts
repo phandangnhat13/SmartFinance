@@ -1,5 +1,6 @@
 import type { SimulationScenario } from '@smart-finance/shared-types';
 import { foldText } from '../../../common/utils/text';
+import { MAX_PLAN_MONTHS } from '../../savings/savings-advisor';
 
 /**
  * Deterministic Vietnamese scenario parser (M2e phase 3).
@@ -16,6 +17,15 @@ export interface ScenarioGoalOption {
   status: string;
 }
 
+/** A goal that does not exist yet, as read from one sentence. */
+export interface NewGoalReading {
+  targetAmount: number;
+  months: number | null;
+  /** YYYY-MM-DD; only set when the user named a date instead of a duration. */
+  targetDate: string | null;
+  name: string | null;
+}
+
 export interface ScenarioInterpretation {
   scenario: SimulationScenario | null;
   goalId: string | null;
@@ -29,6 +39,8 @@ export interface ScenarioInterpretation {
   clarification: string | null;
   /** True when the message looks like a scenario but could not be parsed. */
   looksLikeScenario: boolean;
+  /** Set when the amount is the total of a new goal, which has no scenario. */
+  newGoal: NewGoalReading | null;
 }
 
 const EMPTY: ScenarioInterpretation = {
@@ -42,6 +54,7 @@ const EMPTY: ScenarioInterpretation = {
   confidence: 'low',
   clarification: null,
   looksLikeScenario: false,
+  newGoal: null,
 };
 
 /** Name used by both assistants for the shared accent-folding helper. */
@@ -124,7 +137,6 @@ const NUMBER_WORDS: Record<string, number> = {
   chin: 9,
   muoi: 10,
 };
-const MAX_PLAN_MONTHS = 600;
 
 /**
  * Length of a plan in months ("trong 6 tháng", "sau 1 năm rưỡi", "6 tháng nữa"),
@@ -173,8 +185,33 @@ export function matchGoal(
   return { goal: null, byName: false };
 }
 
-function formatPlainAmount(amount: number): string {
+export function formatPlainAmount(amount: number): string {
   return new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 }).format(amount);
+}
+
+const PURPOSE_VERB =
+  /(?<!\p{L})(?:mua|sắm|sam|đi|di|du lịch|du lich|xây|xay|sửa|sua|cưới|cuoi|học|hoc|đặt cọc|dat coc)\s+\p{L}/iu;
+const PURPOSE_FOR = /(?<!\p{L})cho\s+(?!(?:tôi|toi|mình|minh|em)(?!\p{L}))(?=\p{L})/iu;
+/** Where the purpose ends and the amount, deadline or next clause begins. */
+const PURPOSE_END =
+  /\s+(?:trong|trước|truoc|sau|vào|vao|với|voi|hết|het|khoảng|khoang|giá|gia(?! đình| dinh)|thì|thi|là|nhưng|nhung|nên|cần|bao)(?!\p{L})|\s*\d|[,.;:?!()“”"]/iu;
+const MAX_PURPOSE_LENGTH = 80;
+
+/** What the money is for, in the user's own words: "Mua laptop", or null. */
+export function extractPurpose(message: string): string | null {
+  const text = message.normalize('NFC').replace(/\s+/g, ' ').trim();
+  const verb = text.match(PURPOSE_VERB);
+  const recipient = text.match(PURPOSE_FOR);
+  const start = verb
+    ? verb.index!
+    : recipient
+      ? recipient.index! + recipient[0].length
+      : text.length;
+  const rest = text.slice(start);
+  const end = rest.search(PURPOSE_END);
+  const purpose = (end === -1 ? rest : rest.slice(0, end)).trim();
+  if (purpose.length < 3 || purpose.length > MAX_PURPOSE_LENGTH) return null;
+  return purpose[0].toUpperCase() + purpose.slice(1);
 }
 
 function newGoalClarification(
@@ -190,8 +227,8 @@ function newGoalClarification(
         : '';
   return (
     `Mình hiểu ${formatPlainAmount(amount)}${end} là tổng số tiền của một mục tiêu mới, ` +
-    'nên mình không gán vào mục tiêu đang có. Bạn hãy tạo mục tiêu ở màn hình Mục tiêu tiết kiệm để xem mức góp ' +
-    'cần thiết. Nếu đây là mức góp hằng tháng, bạn hãy hỏi lại, ví dụ: “Nếu góp 2.000.000 ₫ mỗi tháng thì sao?”.'
+    'nên mình không gán vào mục tiêu đang có. Bạn hãy dùng phần Lập kế hoạch cho mục tiêu mới, hoặc hỏi câu này trong ' +
+    'khung chat tiết kiệm, để xem mức góp cần thiết. Nếu đây là mức góp hằng tháng, bạn hãy hỏi lại, ví dụ: “Nếu góp 2.000.000 ₫ mỗi tháng thì sao?”.'
   );
 }
 
@@ -261,6 +298,12 @@ export function interpretScenario(
       ...EMPTY,
       looksLikeScenario: true,
       clarification: newGoalClarification(amount, duration, date),
+      newGoal: {
+        targetAmount: amount,
+        months: duration,
+        targetDate: duration === null ? date : null,
+        name: extractPurpose(message),
+      },
     };
   }
   if (statesTotal && byName && duration !== null) {

@@ -28,6 +28,11 @@ giải thích số liệu, và **phân loại giao dịch bằng AI** (đề xu�
   theo nhịp đóng góp thực tế, lịch sử đóng góp.
 - Mô phỏng kế hoạch (số tiền/tháng, hạn chót, số tiền mục tiêu, ngân sách nhiều mục tiêu)
   và xem trước/áp dụng điều chỉnh mục tiêu.
+- **Lập kế hoạch cho mục tiêu mới** (`POST /savings/plans/preview`, trang Mục tiêu và chat):
+  đánh giá mức góp có vừa sức không, khoản có thể giảm chi, và phương án thay thế (kéo dài, hạ
+  mục tiêu). Quy tắc nằm ở `ADVISOR_RULES` trong `savings/savings-advisor.ts`: giảm tối đa 30%
+  nhóm linh hoạt, 15% nhóm hỗn hợp, 0% nhóm thiết yếu, không dưới tháng chi thấp có thật, giữ
+  20% dự phòng. Không lưu gì; nút "Tạo mục tiêu"/"Đặt ngân sách" chỉ mở form điền sẵn.
 
 **Cảnh báo chi tiêu**
 
@@ -47,7 +52,7 @@ giải thích số liệu, và **phân loại giao dịch bằng AI** (đề xu�
 - **Insights**: tổng quan tháng hiện tại (gồm tỷ lệ tiết kiệm, so với tháng trước), chuỗi
   nhiều tháng, biến động theo danh mục, **đề xuất mức tiết kiệm hàng tháng** (M2c) từ dữ liệu
   các tháng đã hoàn tất.
-- **Hồ sơ chi tiêu** (`GET /insights/spending-profile`, chưa có giao diện): với mỗi danh mục
+- **Hồ sơ chi tiêu** (`GET /insights/spending-profile`, dữ liệu cho kế hoạch tiết kiệm): với mỗi danh mục
   trong 6 tháng đã kết thúc, tính trung vị, tứ phân vị dưới, xu hướng 3 tháng gần nhất so với
   3 tháng trước, khoản định kỳ hàng tháng và nhóm thiết yếu/hỗn hợp/linh hoạt. Dưới 3 tháng có
   dữ liệu thì trả `insufficient_data`. Thuần quy tắc, không dùng LLM, không ghi dữ liệu.
@@ -75,6 +80,9 @@ giải thích số liệu, và **phân loại giao dịch bằng AI** (đề xu�
   evidence được gửi đi, UI hiển thị `disclosure` cho biết nguồn câu trả lời.
 - Phản hồi của model được kiểm tra trước khi dùng (chỉ được nhắc số liệu/evidence hợp lệ);
   lỗi, timeout hoặc JSON không hợp lệ → tự động chuyển sang fallback tất định.
+- Trợ lý tiết kiệm hiểu câu hỏi về mục tiêu mới ("tiết kiệm 20 triệu mua laptop trong 6 tháng",
+  luôn hỏi lại để xác nhận trước khi tính), về giảm chi và lý do của từng danh mục. Câu hỏi về
+  sức khỏe tài chính trong hội thoại tiết kiệm do trợ lý phân tích trả lời.
 - Widget trò chuyện nổi trên giao diện (`AiChatWidget`), có lịch sử hội thoại, gửi kèm tiền tệ
   và mốc tháng khi người dùng đang xem đúng một tháng lịch.
 
@@ -169,7 +177,7 @@ Các module API chính trong `apps/api/src/modules/`:
 | `analytics-forecast`                     | Dự báo thu/chi/dòng tiền/số dư cuối tháng                             |
 | `analytics-financial-health`             | Điểm sức khỏe tài chính, breakdown, lịch sử                           |
 | `insights`                               | Insights tháng, danh mục, hồ sơ chi tiêu, đề xuất tiết kiệm (M2c)     |
-| `savings`                                | Tiến độ tiết kiệm, lịch sử đóng góp, mô phỏng, điều chỉnh (M2d)       |
+| `savings`                                | Tiến độ, lịch sử đóng góp, mô phỏng, điều chỉnh, kế hoạch mới (M2d)   |
 | `ai`                                     | Phân loại giao dịch, feedback, hai trợ lý AI, hội thoại, LLM provider |
 
 ---
@@ -312,7 +320,7 @@ Script AI (chạy trong `apps/ai-service`):
 npm run typecheck && npm run lint
 npm test                       # API unit (40 suite / 541 test) + web unit (30 file / 222 test)
 npm run test:e2e               # API e2e (16 suite / 188 test), cần database test đã migrate
-npm run test:e2e -w @smart-finance/web   # Trình duyệt (Playwright, 15 file spec); tự tạo DB + server riêng
+npm run test:e2e -w @smart-finance/web   # Trình duyệt (Playwright, 16 file spec); tự tạo DB + server riêng
 cd apps/ai-service && pytest   # AI service (33 test)
 ```
 

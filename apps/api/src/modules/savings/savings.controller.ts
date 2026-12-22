@@ -17,9 +17,11 @@ import type { AuthenticatedUser } from '../../common/interfaces/auth-user.interf
 import {
   ContributionHistoryQuery,
   SavingsAdjustmentInput,
+  SavingsPlanPreviewInput,
   SavingsProgressQuery,
   SavingsSimulationInput,
 } from './dto/savings.dto';
+import { SavingsAdvisorService } from './savings-advisor.service';
 import { SavingsPlanService } from './savings-plan.service';
 import { SavingsProgressService } from './savings-progress.service';
 
@@ -37,6 +39,7 @@ export class SavingsController {
   constructor(
     private readonly progressService: SavingsProgressService,
     private readonly planService: SavingsPlanService,
+    private readonly advisorService: SavingsAdvisorService,
   ) {}
 
   @Get('progress')
@@ -68,6 +71,15 @@ export class SavingsController {
   @ApiOperation({ summary: 'Mô phỏng kế hoạch tiết kiệm (chỉ đọc, không ghi dữ liệu)' })
   simulate(@CurrentUser() current: AuthenticatedUser, @Body() dto: SavingsSimulationInput) {
     return this.planService.simulate(current.id, dto);
+  }
+
+  @Post('plans/preview')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Đánh giá một mục tiêu mới, gợi ý giảm chi và phương án thay thế (chỉ đọc)',
+  })
+  previewPlan(@CurrentUser() current: AuthenticatedUser, @Body() dto: SavingsPlanPreviewInput) {
+    return this.advisorService.preview(current.id, dto);
   }
 
   @Post('adjustments/preview')

@@ -174,6 +174,7 @@ function categoryProfile(
   return {
     categoryId: group.categoryId,
     categoryName: group.category?.name ?? 'Chưa phân loại',
+    categorySlug: group.category?.slug ?? null,
     spendingClass: SPENDING_CLASS_BY_SLUG[group.category?.slug ?? ''] ?? 'unclassified',
     typicalMonthly: moneyString(median(totals)),
     lowerQuartileMonthly: moneyString(lowerQuartile(totals)),

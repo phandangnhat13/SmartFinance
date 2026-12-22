@@ -1,10 +1,23 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import type { SimulationScenario } from '@smart-finance/shared-types';
 import { Transform, Type } from 'class-transformer';
-import { IsIn, IsInt, IsOptional, IsUUID, Matches, Max, Min } from 'class-validator';
+import {
+  ArrayMaxSize,
+  IsArray,
+  IsIn,
+  IsInt,
+  IsOptional,
+  IsString,
+  IsUUID,
+  Matches,
+  Max,
+  MaxLength,
+  Min,
+} from 'class-validator';
 import { CURRENCY_REGEX, toCurrencyCode } from '../../../common/utils/currency';
 import { MONEY_REGEX } from '../../../common/utils/money';
 import { DATE_ONLY_REGEX } from '../../../common/utils/period';
+import { MAX_PLAN_MONTHS } from '../savings-advisor';
 
 const SIMULATION_SCENARIOS: SimulationScenario[] = [
   'MONTHLY_AMOUNT',
@@ -71,6 +84,44 @@ export class SavingsSimulationInput {
   @Transform(toCurrencyCode)
   @Matches(CURRENCY_REGEX, { message: 'currency phải là mã 3 ký tự, ví dụ VND' })
   currency?: string;
+}
+
+/** A goal that does not exist yet. Either `months` or `targetDate` sets the deadline. */
+export class SavingsPlanPreviewInput {
+  @ApiProperty({ example: '20000000', description: 'Tổng số tiền muốn có' })
+  @Matches(MONEY_REGEX, { message: 'Số tiền mục tiêu phải lớn hơn 0, tối đa 2 chữ số thập phân' })
+  targetAmount!: string;
+
+  @ApiPropertyOptional({ example: 6, minimum: 1, maximum: MAX_PLAN_MONTHS })
+  @IsOptional()
+  @IsInt({ message: 'months phải là số nguyên' })
+  @Min(1, { message: `months phải từ 1 đến ${MAX_PLAN_MONTHS}` })
+  @Max(MAX_PLAN_MONTHS, { message: `months phải từ 1 đến ${MAX_PLAN_MONTHS}` })
+  months?: number;
+
+  @ApiPropertyOptional({ example: '2027-06-30' })
+  @IsOptional()
+  @Matches(DATE_ONLY_REGEX, { message: 'Ngày đích phải có định dạng YYYY-MM-DD' })
+  targetDate?: string;
+
+  @ApiPropertyOptional({ example: 'Mua laptop', maxLength: 80 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(80, { message: 'Tên mục tiêu tối đa 80 ký tự' })
+  name?: string;
+
+  @ApiPropertyOptional({ example: 'VND', description: 'Mặc định theo tiền tệ của người dùng' })
+  @IsOptional()
+  @Transform(toCurrencyCode)
+  @Matches(CURRENCY_REGEX, { message: 'currency phải là mã 3 ký tự, ví dụ VND' })
+  currency?: string;
+
+  @ApiPropertyOptional({ type: [String], description: 'Danh mục người dùng muốn giữ nguyên' })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(50, { message: 'fixedCategoryIds tối đa 50 danh mục' })
+  @IsUUID(undefined, { each: true, message: 'fixedCategoryIds phải là UUID hợp lệ' })
+  fixedCategoryIds?: string[];
 }
 
 /** The fields an adjustment may move. Nothing else is accepted. */

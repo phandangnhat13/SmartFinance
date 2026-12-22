@@ -1,9 +1,11 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { BudgetProgressDto, CategoryDto } from '@smart-finance/shared-types';
+import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { currentMonthRange } from '../lib/date';
+import type { BudgetPrefill, PrefillState } from '../lib/prefill';
 import { BudgetsPage } from './BudgetsPage';
 
 vi.mock('../context/AuthContext', () => ({
@@ -80,9 +82,13 @@ function json(body: unknown, status = 200): Response {
 }
 
 function installFetch(items: BudgetProgressDto[]) {
+  const calls: Array<{ method: string; body?: unknown }> = [];
   vi.stubGlobal(
     'fetch',
-    vi.fn(async (input: RequestInfo | URL) => {
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const method = init?.method ?? 'GET';
+      calls.push({ method, ...(init?.body ? { body: JSON.parse(String(init.body)) } : {}) });
+      if (method === 'POST') return json({}, 201);
       const url =
         typeof input === 'string'
           ? input
@@ -94,13 +100,16 @@ function installFetch(items: BudgetProgressDto[]) {
       throw new Error(`Unexpected request: ${url}`);
     }),
   );
+  return calls;
 }
 
-function renderPage() {
+function renderPage(state?: PrefillState) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={queryClient}>
-      <BudgetsPage />
+      <MemoryRouter initialEntries={[{ pathname: '/budgets', state }]}>
+        <BudgetsPage />
+      </MemoryRouter>
     </QueryClientProvider>,
   );
 }
@@ -226,5 +235,50 @@ describe('BudgetsPage — budget detail', () => {
     await user.click(askAi);
     expect(listener).toHaveBeenCalledTimes(1);
     window.removeEventListener('sf:open-ai-chat', listener);
+  });
+});
+
+describe('BudgetsPage — suggested budget', () => {
+  const PREFILL: BudgetPrefill = {
+    categoryId: CATEGORY.id,
+    categoryName: 'Ăn uống',
+    limitAmount: '3400000.00',
+    currency: 'VND',
+    month: '2027-01',
+  };
+
+  it('opens a new budget for the suggested month and saves only on submit', async () => {
+    const calls = installFetch([]);
+    renderPage({ budgetPrefill: PREFILL });
+
+    expect(await screen.findByText('Thêm ngân sách tháng 2027-01')).toBeInTheDocument();
+    expect(screen.getByLabelText('Tên ngân sách')).toHaveValue('Ngân sách Ăn uống');
+    expect(screen.getByLabelText('Danh mục (bỏ trống = tổng)')).toHaveValue(CATEGORY.id);
+    expect(screen.getByLabelText('Hạn mức')).toHaveValue('3400000.00');
+    expect(calls.filter((call) => call.method !== 'GET')).toEqual([]);
+
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Lưu' }));
+    await waitFor(() => expect(calls.filter((call) => call.method === 'POST')).toHaveLength(1));
+    expect(calls.find((call) => call.method === 'POST')?.body).toEqual({
+      name: 'Ngân sách Ăn uống',
+      categoryId: CATEGORY.id,
+      currency: 'VND',
+      limitAmount: '3400000.00',
+      warningThresholds: [80, 100],
+      month: '2027-01',
+    });
+  });
+
+  it.each([
+    ['5000000.00', '3400000.00'],
+    // Already stricter than the suggestion: the user's own limit stays.
+    ['3000000.00', '3000000.00'],
+  ])('edits an existing limit of %s to %s', async (limitAmount, expected) => {
+    installFetch([makeBudget({ limitAmount })]);
+    renderPage({ budgetPrefill: PREFILL });
+
+    expect(await screen.findByText('Sửa ngân sách')).toBeInTheDocument();
+    expect(screen.getByLabelText('Tên ngân sách')).toHaveValue('Ngân sách ăn uống');
+    expect(screen.getByLabelText('Hạn mức')).toHaveValue(expected);
   });
 });

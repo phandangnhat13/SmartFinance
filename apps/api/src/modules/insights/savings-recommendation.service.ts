@@ -14,6 +14,7 @@ import {
   MAX_ANALYSIS_MONTHS,
   SAFETY_BUFFER_PERCENT,
   sumRecommended,
+  type MonthTotals,
   type RecommendationGoalInput,
 } from './savings-recommendation';
 
@@ -108,6 +109,8 @@ export class SavingsRecommendationService {
     timezone: string;
     today: string;
     capacity: SavingsCapacityDto;
+    /** The completed months behind the capacity, oldest first. */
+    months: MonthTotals[];
   }> {
     const { timezone, defaultCurrency } = await this.getContext(userId);
     const currency = (requestedCurrency ?? defaultCurrency).toUpperCase();
@@ -121,7 +124,13 @@ export class SavingsRecommendationService {
       months: MAX_ANALYSIS_MONTHS,
       currency,
     });
-    return { currency, timezone, today, capacity: computeCapacity(monthly.months, currency) };
+    return {
+      currency,
+      timezone,
+      today,
+      capacity: computeCapacity(monthly.months, currency),
+      months: monthly.months,
+    };
   }
 
   private async getContext(userId: string): Promise<{ timezone: string; defaultCurrency: string }> {

@@ -1203,6 +1203,8 @@ export interface SpendingProfileCategoryDto {
   /** Null for transactions without a category. */
   categoryId: string | null;
   categoryName: string;
+  /** Stable key of a system category; null for the user's own ones. */
+  categorySlug: string | null;
   spendingClass: SpendingClass;
   /** Median of the analysed months. */
   typicalMonthly: string;
@@ -1232,6 +1234,117 @@ export interface SpendingProfileDto {
   categories: SpendingProfileCategoryDto[];
   assumptions: string[];
   limitations: string[];
+}
+
+/**
+ * Savings advisor: can a new goal be reached, and which spending could give way.
+ *
+ * Every figure is computed by the backend from completed months. A plan is a
+ * suggestion: nothing is stored, and the user saves each goal or budget.
+ */
+export type SavingsPlanResult = 'ACHIEVABLE' | 'ACHIEVABLE_WITH_CUTS' | 'TIGHT' | 'NOT_REALISTIC';
+
+export const SAVINGS_PLAN_RESULT_LABELS: Record<SavingsPlanResult, string> = {
+  ACHIEVABLE: 'Trong khả năng',
+  ACHIEVABLE_WITH_CUTS: 'Được nếu giảm chi',
+  TIGHT: 'Phải dùng khoản dự phòng',
+  NOT_REALISTIC: 'Chưa khả thi',
+};
+
+/** What the user asked for, as the system understood it. */
+export interface SavingsPlanRequestDto {
+  name: string | null;
+  targetAmount: string;
+  targetDate: string;
+  months: number;
+}
+
+export type SavingsPlanOptionKind =
+  'REQUESTED' | 'LONGER_WITH_CUTS' | 'LONGER_WITHOUT_CUTS' | 'SMALLER_TARGET';
+
+export interface SavingsPlanOptionDto {
+  kind: SavingsPlanOptionKind;
+  targetAmount: string;
+  targetDate: string;
+  months: number;
+  /** Target divided by the months, rounded up so the last month is covered. */
+  requiredMonthly: string;
+  /** Null when there is no income history to judge against. */
+  result: SavingsPlanResult | null;
+  /** Spending to give up each month; never more than `totalCutMonthly`. */
+  cutNeededMonthly: string;
+  /** Part of the requirement that eats into the safety buffer. */
+  bufferUsedMonthly: string;
+  /** What is still missing after every cut and the whole buffer. */
+  shortfallMonthly: string;
+}
+
+export interface SavingsPlanCutDto {
+  categoryId: string;
+  categoryName: string;
+  spendingClass: SpendingClass;
+  typicalMonthly: string;
+  recurringMonthly: string;
+  lowerQuartileMonthly: string;
+  /** Largest share of the flexible spending a cut may take. */
+  capPercent: number;
+  cutMonthly: string;
+  /** Typical spending minus the cut: the amount to use as a budget. */
+  limitMonthly: string;
+  /** The rule that stopped the cut from being larger. */
+  limitedBy: 'CAP' | 'LOWER_QUARTILE';
+  trend: SpendingTrendDto | null;
+}
+
+export interface SavingsPlanCapacityDto {
+  /** `low_month` when income varies too much for an average to be safe. */
+  incomeBasis: 'average' | 'low_month';
+  monthlyIncome: string;
+  averageMonthlyExpense: string;
+  netCashFlow: string;
+  incomeVariationPercent: number;
+  safetyBufferPercent: number;
+  /** What the active goals with a deadline already need each month. */
+  committedMonthly: string;
+  /** Free each month without changing any spending. */
+  availableMonthly: string;
+  /** Free each month after every suggested cut, buffer still intact. */
+  availableAfterCutsMonthly: string;
+  monthsAnalyzed: number;
+  confidence: 'high' | 'medium' | 'low';
+}
+
+export interface SavingsPlanDto {
+  currency: string;
+  timezone: string;
+  today: string;
+  generatedAt: string;
+  status: 'available' | 'insufficient_data';
+  reason: 'no_complete_months' | 'too_few_months' | 'no_income' | null;
+  /** Null when the user only wants to spend less, without a target. */
+  request: SavingsPlanRequestDto | null;
+  /** The request first, then the alternatives; empty without a request. */
+  options: SavingsPlanOptionDto[];
+  capacity: SavingsPlanCapacityDto | null;
+  /** Largest cut first. */
+  cuts: SavingsPlanCutDto[];
+  totalCutMonthly: string;
+  /** Why no cut is suggested although spending exists; null otherwise. */
+  cutsWithheld: 'too_few_months' | 'uncategorised' | null;
+  /** Share of the analysed spending that has no category. */
+  uncategorisedPercent: number;
+  /** Months behind `cuts`. */
+  monthsAnalyzed: number;
+  warnings: string[];
+  assumptions: string[];
+  limitations: string[];
+}
+
+/** A reading of the user's sentence that still needs a yes. */
+export interface SavingsPlanConfirmationDto extends SavingsPlanRequestDto {
+  currency: string;
+  /** Sending this sentence confirms the reading. */
+  confirmationMessage: string;
 }
 
 /**
@@ -1638,7 +1751,15 @@ export interface SavingsScenarioExplanationDto {
 }
 
 export type SavingsChatIntent =
-  'EXPLAIN' | 'STATUS' | 'PRIORITY' | 'SCENARIO' | 'UNCLEAR' | 'UNSUPPORTED';
+  | 'EXPLAIN'
+  | 'STATUS'
+  | 'PRIORITY'
+  | 'SCENARIO'
+  | 'PLAN'
+  | 'REDUCE_SPENDING'
+  | 'HEALTH'
+  | 'UNCLEAR'
+  | 'UNSUPPORTED';
 
 export interface SavingsChatMessageDto {
   role: 'user' | 'assistant';
@@ -1654,6 +1775,10 @@ export interface SavingsChatReplyDto {
   reply: string;
   references: AiEvidenceDto[];
   scenario: SavingsSimulationDto | null;
+  /** Finished plan or list of possible cuts. Absent on replies stored earlier. */
+  plan?: SavingsPlanDto | null;
+  /** Set when the assistant asks whether it understood a new goal correctly. */
+  planConfirmation?: SavingsPlanConfirmationDto | null;
   clarification: string | null;
   /** The assistant has no endpoint that can change data. */
   canModifyData: false;
@@ -1661,6 +1786,8 @@ export interface SavingsChatReplyDto {
 }
 
 export const SAVINGS_CHAT_SUGGESTED_QUESTIONS: readonly string[] = [
+  'Tôi muốn tiết kiệm 20.000.000 ₫ để mua laptop trong 6 tháng',
+  'Tháng sau tôi nên giảm chi ở đâu?',
   'Tại sao hệ thống đề xuất mức tiết kiệm này?',
   'Mục tiêu nào nên ưu tiên nhất?',
   'Tại sao có mục tiêu đang chậm tiến độ?',
@@ -1849,6 +1976,8 @@ export type AiStoredSavingsReplyDto = Pick<
   | 'intent'
   | 'references'
   | 'scenario'
+  | 'plan'
+  | 'planConfirmation'
   | 'clarification'
   | 'canModifyData'
   | 'disclosure'

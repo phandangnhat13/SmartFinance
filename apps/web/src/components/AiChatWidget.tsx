@@ -10,6 +10,7 @@ import type {
   AiConversationListDto,
   AiMessageDto,
   AiMessageListDto,
+  SavingsPlanConfirmationDto,
   SendAiMessageResponseDto,
 } from '@smart-finance/shared-types';
 import {
@@ -37,7 +38,7 @@ import {
   X,
 } from 'lucide-react';
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
-import { useLocation } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import {
   describeAiChatContext,
   isAiChatDraftRelated,
@@ -47,7 +48,8 @@ import {
 } from '../lib/ai-chat-context';
 import { AI_CHAT_OPEN_EVENT, type AiChatOpenDetail } from '../lib/ai-chat-events';
 import { api } from '../lib/api';
-import { formatDateTime } from '../lib/format';
+import { formatDateOnly, formatDateTime, formatMoney } from '../lib/format';
+import type { PrefillState } from '../lib/prefill';
 import {
   ANALYTICS_INTENT_LABELS,
   chatErrorMessage,
@@ -56,6 +58,7 @@ import {
   SimulationSummary,
   SourceBadge,
 } from './ai/ai-chat-shared';
+import { SavingsPlanCard } from './SavingsPlanCard';
 import { Badge, ConfirmDialog, ErrorAlert, Modal, Skeleton, cn } from './ui';
 
 const CONVERSATIONS_KEY = ['ai-conversations'] as const;
@@ -190,6 +193,7 @@ function AiChatPanel({
   onClose: () => void;
 }) {
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
   const [view, setView] = useState<'chat' | 'history'>('chat');
   const [activeId, setActiveId] = useState<string | null>(null);
   const [activeTitle, setActiveTitle] = useState<string | null>(null);
@@ -252,7 +256,15 @@ function AiChatPanel({
   useEffect(() => {
     if (!stickToBottom.current) return;
     const container = messagesRef.current;
-    if (container) container.scrollTop = container.scrollHeight;
+    if (container) {
+      container.scrollTop = container.scrollHeight;
+      // An answer taller than the window starts at its first line, not its last.
+      const answer = container.querySelector('ol > li:last-child')?.getBoundingClientRect();
+      const visible = container.getBoundingClientRect();
+      if (answer && answer.height > visible.height) {
+        container.scrollTop += answer.top - visible.top;
+      }
+    }
     stickToBottom.current = false;
   }, [orderedMessages.length, activeId]);
 
@@ -402,6 +414,18 @@ function AiChatPanel({
       ...(related && context?.currency ? { currency: context.currency } : {}),
       ...(month ? { month } : {}),
     });
+  }
+
+  /** The user pressed "yes": the sentence repeats the reading in full. */
+  function confirmPlan(confirmation: SavingsPlanConfirmationDto) {
+    if (send.isPending) return;
+    send.mutate({ content: confirmation.confirmationMessage, currency: confirmation.currency });
+  }
+
+  /** Opens a pre-filled form and makes room for it. */
+  function openForm(path: string, state: PrefillState) {
+    navigate(path, { state });
+    onMinimize();
   }
 
   function submitRename() {
@@ -746,8 +770,18 @@ function AiChatPanel({
                     aria-label="Hội thoại với trợ lý AI"
                     data-testid="ai-chat-log"
                   >
-                    {orderedMessages.map((message) => (
-                      <MessageBubble key={message.id} message={message} />
+                    {orderedMessages.map((message, index) => (
+                      <MessageBubble
+                        key={message.id}
+                        message={message}
+                        // An older question was already answered or dropped.
+                        onConfirmPlan={
+                          index === orderedMessages.length - 1 && !send.isPending
+                            ? confirmPlan
+                            : undefined
+                        }
+                        onOpenForm={openForm}
+                      />
                     ))}
                     {send.isPending ? (
                       <li className="flex min-w-0 flex-col gap-1">
@@ -990,7 +1024,12 @@ function AiChatPanel({
   );
 }
 
-function MessageBubble({ message }: { message: AiMessageDto }) {
+interface ReplyActions {
+  onConfirmPlan?: (confirmation: SavingsPlanConfirmationDto) => void;
+  onOpenForm: (path: string, state: PrefillState) => void;
+}
+
+function MessageBubble({ message, ...actions }: { message: AiMessageDto } & ReplyActions) {
   const time = (
     <time dateTime={message.createdAt} className="text-[11px] text-ink-muted">
       {formatDateTime(message.createdAt)}
@@ -1019,14 +1058,57 @@ function MessageBubble({ message }: { message: AiMessageDto }) {
         className="min-w-0 rounded-xl rounded-tl-sm border border-line p-3"
         data-testid="ai-chat-reply"
       >
-        <StoredReply message={message} />
+        <StoredReply message={message} {...actions} />
       </div>
     </li>
   );
 }
 
+/** What the assistant understood, with a yes button while it still matters. */
+function PlanConfirmation({
+  confirmation,
+  onConfirm,
+}: {
+  confirmation: SavingsPlanConfirmationDto;
+  onConfirm?: (confirmation: SavingsPlanConfirmationDto) => void;
+}) {
+  const rows = [
+    ['Số tiền', formatMoney(confirmation.targetAmount, confirmation.currency)],
+    ['Thời hạn', `${confirmation.months} tháng, đến ${formatDateOnly(confirmation.targetDate)}`],
+    ['Để làm gì', confirmation.name ?? 'Chưa nêu'],
+  ];
+  return (
+    <div
+      className="mt-2 rounded-xl border border-line bg-surface p-3"
+      data-testid="savings-plan-confirmation"
+    >
+      <dl className="space-y-1 text-sm">
+        {rows.map(([label, value]) => (
+          <div key={label} className="flex justify-between gap-3">
+            <dt className="text-ink-muted">{label}</dt>
+            <dd className="min-w-0 break-words text-right font-medium text-ink">{value}</dd>
+          </div>
+        ))}
+      </dl>
+      {onConfirm ? (
+        <button
+          type="button"
+          className="btn-primary btn-sm mt-3"
+          onClick={() => onConfirm(confirmation)}
+        >
+          Đúng, lập kế hoạch
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
 /** Renders exactly what the backend stored with an assistant message. */
-function StoredReply({ message }: { message: AiMessageDto }) {
+function StoredReply({
+  message,
+  onConfirmPlan,
+  onOpenForm,
+}: { message: AiMessageDto } & ReplyActions) {
   const metadata = message.metadata;
 
   if (!metadata) {
@@ -1048,6 +1130,8 @@ function StoredReply({ message }: { message: AiMessageDto }) {
           <Badge tone="slate">{ANALYTICS_INTENT_LABELS[metadata.reply.intent]}</Badge>
         ) : metadata.reply.scenario ? (
           <Badge tone="amber">Câu trả lời kèm mô phỏng</Badge>
+        ) : metadata.reply.plan ? (
+          <Badge tone="amber">Câu trả lời kèm kế hoạch</Badge>
         ) : null}
       </div>
       <p className="mt-1 break-words whitespace-pre-line text-sm text-ink-secondary">
@@ -1055,6 +1139,20 @@ function StoredReply({ message }: { message: AiMessageDto }) {
       </p>
       {metadata.assistantType === 'SAVINGS' && metadata.reply.scenario ? (
         <SimulationSummary simulation={metadata.reply.scenario} />
+      ) : null}
+      {metadata.assistantType === 'SAVINGS' && metadata.reply.planConfirmation ? (
+        <PlanConfirmation
+          confirmation={metadata.reply.planConfirmation}
+          onConfirm={onConfirmPlan}
+        />
+      ) : null}
+      {metadata.assistantType === 'SAVINGS' && metadata.reply.plan ? (
+        <SavingsPlanCard
+          plan={metadata.reply.plan}
+          compact
+          onCreateGoal={(goalPrefill) => onOpenForm('/goals', { goalPrefill })}
+          onCreateBudget={(budgetPrefill) => onOpenForm('/budgets', { budgetPrefill })}
+        />
       ) : null}
       <EvidenceChips
         evidence={

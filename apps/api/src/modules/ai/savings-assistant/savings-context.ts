@@ -1,10 +1,12 @@
 import type {
   AiEvidenceDto,
   GoalFeasibility,
+  SavingsPlanDto,
   SavingsProgressDto,
   SavingsProgressStatus,
   SavingsRecommendationsDto,
   SavingsRecommendationStatus,
+  SpendingProfileCategoryDto,
 } from '@smart-finance/shared-types';
 import { SAFETY_BUFFER_PERCENT } from '../../insights/savings-recommendation';
 import { collectNumbers } from '../number-guard';
@@ -259,6 +261,24 @@ export function evidenceList(
  */
 export function collectAllowedNumbers(context: SavingsAiContext, ...extra: unknown[]): Set<string> {
   return collectNumbers(context, ...extra);
+}
+
+/** A profile row the model may see: totals only, never what a payment was called. */
+export type SavingsAiCategory = Omit<SpendingProfileCategoryDto, 'recurringPayments'>;
+
+export function toAiCategory({
+  recurringPayments: _recurringPayments,
+  ...totals
+}: SpendingProfileCategoryDto): SavingsAiCategory {
+  return totals;
+}
+
+/** The same for a finished plan and the spending profile rows sent with it. */
+export function collectPlanNumbers(
+  plan: SavingsPlanDto,
+  categories: readonly SavingsAiCategory[],
+): Set<string> {
+  return collectNumbers(plan, categories);
 }
 
 export { findInventedNumbers } from '../number-guard';

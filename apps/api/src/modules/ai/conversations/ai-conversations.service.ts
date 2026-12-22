@@ -13,6 +13,7 @@ import {
 import { PrismaService } from '../../../common/prisma/prisma.service';
 import { AnalyticsAnalystService } from '../analytics-analyst/analytics-analyst.service';
 import { SavingsAssistantService } from '../savings-assistant/savings-assistant.service';
+import { asksAboutFinancialHealth } from '../savings-assistant/savings-plan-request';
 import type {
   CreateAiConversationDto,
   ListAiConversationsQuery,
@@ -163,8 +164,13 @@ export class AiConversationsService {
     // The assistant services own every financial calculation and fall back on
     // provider failure. An unexpected throw reaches the client as an error and
     // nothing is written, so a failed request never leaves a misleading answer.
+    // The health score belongs to the analyst, whichever chat it is asked in.
+    const answeredBy =
+      conversation.assistantType === 'SAVINGS' && !asksAboutFinancialHealth(dto.content)
+        ? 'SAVINGS'
+        : 'ANALYTICS';
     const reply =
-      conversation.assistantType === 'SAVINGS'
+      answeredBy === 'SAVINGS'
         ? await this.savings.chat(userId, {
             message: dto.content,
             history,
@@ -180,7 +186,7 @@ export class AiConversationsService {
             history,
           );
 
-    const metadata = storedMetadata(conversation.assistantType, reply);
+    const metadata = storedMetadata(answeredBy, reply);
     const isFirstMessage = recent.length === 0;
     const base = Date.now();
 
@@ -292,6 +298,8 @@ function storedMetadata(
         intent: savings.intent,
         references: savings.references,
         scenario: savings.scenario,
+        plan: savings.plan ?? null,
+        planConfirmation: savings.planConfirmation ?? null,
         clarification: savings.clarification,
         canModifyData: false,
         disclosure: savings.disclosure,

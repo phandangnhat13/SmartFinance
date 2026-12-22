@@ -2,7 +2,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { BudgetProgressDto, CategoryDto } from '@smart-finance/shared-types';
 import { AlertTriangle, Info, Pencil, Plus, Trash2, Wallet } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { AskAIAction } from '../components/Explain';
@@ -31,6 +31,7 @@ import {
   budgetsWarningThresholds,
 } from '../lib/explanations';
 import { formatMoney } from '../lib/format';
+import { useNavigationPrefill, type BudgetPrefill } from '../lib/prefill';
 import { useMediaQuery } from '../lib/useMediaQuery';
 
 const MONEY_REGEX = /^(?:0|[1-9]\d{0,14})(?:\.\d{1,2})?$/;
@@ -149,6 +150,7 @@ export function BudgetsPage() {
   const [actionError, setActionError] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<BudgetProgressDto | null>(null);
   const [detailTarget, setDetailTarget] = useState<BudgetProgressDto | null>(null);
+  const [pendingPrefill, setPendingPrefill] = useState<BudgetPrefill | null>(null);
 
   const budgetsQuery = useQuery({
     queryKey: ['budgets', month],
@@ -233,6 +235,41 @@ export function BudgetsPage() {
     });
     setFormOpen(true);
   }
+
+  useNavigationPrefill('budgetPrefill', (prefill) => {
+    setMonth(prefill.month);
+    setPendingPrefill(prefill);
+  });
+
+  // The suggested month may already have a budget for the category, and the
+  // category list has to be there before the form can select one.
+  const prefillReady =
+    pendingPrefill !== null &&
+    month === pendingPrefill.month &&
+    budgetsQuery.data !== undefined &&
+    categoriesQuery.data !== undefined;
+  useEffect(() => {
+    if (!prefillReady || !pendingPrefill) return;
+    const { categoryId, categoryName, currency, limitAmount } = pendingPrefill;
+    const existing = budgetsQuery.data?.items.find(
+      (budget) => budget.categoryId === categoryId && budget.currency === currency,
+    );
+    setPendingPrefill(null);
+    setEditing(existing ?? null);
+    setFormError(null);
+    reset({
+      name: existing?.name ?? `Ngân sách ${categoryName}`,
+      categoryId,
+      currency,
+      // A limit that is already stricter than the suggestion stays.
+      limitAmount:
+        existing && Number(existing.limitAmount) < Number(limitAmount)
+          ? existing.limitAmount
+          : limitAmount,
+      thresholds: '80,100',
+    });
+    setFormOpen(true);
+  }, [prefillReady, pendingPrefill, budgetsQuery.data, reset]);
 
   async function onSubmit(values: FormValues) {
     setFormError(null);

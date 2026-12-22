@@ -6,12 +6,15 @@ import type {
   SavingsChatReplyDto,
   SavingsExplanationDto,
   SavingsExplanationGoalDto,
+  SavingsPlanDto,
   SavingsScenarioExplanationDto,
   SavingsSimulationDto,
   SavingsSuggestionDto,
   SavingsSuggestionsDto,
+  SpendingProfileCategoryDto,
 } from '@smart-finance/shared-types';
 import { SavingsRecommendationService } from '../../insights/savings-recommendation.service';
+import { SavingsAdvisorService } from '../../savings/savings-advisor.service';
 import { SavingsPlanService } from '../../savings/savings-plan.service';
 import { SavingsProgressService } from '../../savings/savings-progress.service';
 import {
@@ -30,6 +33,7 @@ import type {
 import {
   buildChatPrompt,
   buildExplanationPrompt,
+  buildPlanPrompt,
   buildScenarioExplanationPrompt,
   buildSuggestionsPrompt,
   parseChatReply,
@@ -39,23 +43,54 @@ import {
 import {
   buildSavingsAiContext,
   collectAllowedNumbers,
+  collectPlanNumbers,
   evidenceCatalog,
   evidenceList,
+  formatAmount,
+  formatDateDisplay,
+  toAiCategory,
   type SavingsAiContext,
 } from './savings-context';
 import {
+  fallbackCategoryReply,
   fallbackChatReply,
   fallbackExplanation,
+  fallbackPlanReply,
   fallbackScenarioExplanation,
+  fallbackSpendLessReply,
   fallbackSuggestions,
 } from './savings-fallback';
 import { interpretScenario, normalizeText, type ScenarioInterpretation } from './savings-intent';
+import {
+  asksAboutFinancialHealth,
+  asksToSpendLess,
+  asksWhy,
+  confirmationMessage,
+  readPlanTurn,
+  spendingCategoryAsked,
+  type PlanTurn,
+} from './savings-plan-request';
 
 const DATA_NOTICE =
   'Mình không thể tạo, sửa hay xóa mục tiêu, khoản góp, giao dịch hoặc số dư. Bạn hãy dùng màn hình tương ứng để thực hiện thay đổi.';
 
 const UNSUPPORTED_PATTERN =
   /(tao|xoa|sua|them|cap nhat|chuyen|thanh toan|doi mat khau)\s+(muc tieu|khoan gop|giao dich|so du|tai khoan|mat khau)/;
+
+/** Evidence that belongs to a plan; goal rows would only distract from it. */
+const PLAN_EVIDENCE = ['capacity', 'income', 'expense', 'net_cash_flow', 'safety_buffer'];
+
+type PlanReply = Pick<
+  SavingsChatReplyDto,
+  | 'source'
+  | 'intent'
+  | 'reply'
+  | 'references'
+  | 'plan'
+  | 'planConfirmation'
+  | 'clarification'
+  | 'disclosure'
+>;
 
 /**
  * AI savings assistant (M2e).
@@ -72,6 +107,7 @@ export class SavingsAssistantService {
     private readonly recommendations: SavingsRecommendationService,
     private readonly progress: SavingsProgressService,
     private readonly plans: SavingsPlanService,
+    private readonly advisor: SavingsAdvisorService,
     @Inject(LLM_PROVIDER) private readonly llm: LlmProvider,
   ) {}
 
@@ -219,6 +255,8 @@ export class SavingsAssistantService {
       timezone: context.timezone,
       generatedAt: new Date().toISOString(),
       canModifyData: false as const,
+      plan: null,
+      planConfirmation: null,
     };
 
     if (UNSUPPORTED_PATTERN.test(normalizeText(dto.message))) {
@@ -239,17 +277,29 @@ export class SavingsAssistantService {
       };
     }
 
+    const goals = context.goals.map((goal) => ({
+      id: goal.goalId,
+      name: goal.goalName,
+      status: scenarioGoalStatus(goal.progressStatus),
+    }));
+    const planTurn = readPlanTurn(dto.message, history, goals, context.today);
+    if (planTurn) {
+      return { ...base, scenario: null, ...(await this.planReply(userId, context, planTurn, dto)) };
+    }
+
     // A scenario question is answered by the deterministic M2d engine first;
     // the model only gets the finished simulation to explain.
-    const interpretation = interpretScenario(
-      dto.message,
-      context.goals.map((goal) => ({
-        id: goal.goalId,
-        name: goal.goalName,
-        status: scenarioGoalStatus(goal.progressStatus),
-      })),
-      context.today,
-    );
+    const interpretation = interpretScenario(dto.message, goals, context.today);
+    const wantsToSpendLess =
+      asksToSpendLess(dto.message) &&
+      // "Giảm chi 1 triệu mỗi tháng" is about spending, "giảm chi để góp 1 triệu" is not.
+      (interpretation.scenario === null ||
+        !/\b(?:gop|tiet kiem|de danh)\b/.test(normalizeText(dto.message)));
+    if (wantsToSpendLess || asksWhy(dto.message)) {
+      const answer = await this.spendingReply(userId, context, wantsToSpendLess, dto);
+      if (answer) return { ...base, scenario: null, ...answer };
+    }
+
     if (interpretation.scenario !== null) {
       const scenario = await this.runScenario(userId, context, interpretation, dto.message);
       return {
@@ -294,7 +344,7 @@ export class SavingsAssistantService {
     }
 
     const fallback = fallbackChatReply(context, intent);
-    if (!this.llm.enabled || intent === 'UNCLEAR') {
+    if (!this.llm.enabled || intent === 'UNCLEAR' || intent === 'HEALTH') {
       return {
         ...base,
         source: 'FALLBACK',
@@ -345,6 +395,145 @@ export class SavingsAssistantService {
       currency: recommendations.currency,
     });
     return buildSavingsAiContext(recommendations, progress);
+  }
+
+  /** Repeats the reading back first; only a confirmed one is calculated. */
+  private async planReply(
+    userId: string,
+    context: SavingsAiContext,
+    { kind, reading }: PlanTurn,
+    dto: SavingsChatRequestDto,
+  ): Promise<PlanReply> {
+    const { currency } = context;
+    const direct = (
+      reply: string,
+      clarification: string,
+      planConfirmation: SavingsChatReplyDto['planConfirmation'] = null,
+    ): PlanReply => ({
+      source: 'FALLBACK',
+      intent: 'PLAN',
+      reply,
+      references: [],
+      plan: null,
+      planConfirmation,
+      clarification,
+      disclosure: this.disclosure(this.llm.enabled ? 'not_needed' : 'disabled', false),
+    });
+    const goal =
+      formatAmount(reading.targetAmount, currency) + (reading.name ? ` cho “${reading.name}”` : '');
+
+    if (kind === 'ask_deadline') {
+      return direct(
+        `Mình hiểu bạn muốn có ${goal}. Bạn muốn đạt được trong bao lâu? ` +
+          'Ví dụ: “6 tháng” hoặc “trước 30/06/2027”.',
+        'Cần thêm thời hạn cho mục tiêu mới này.',
+      );
+    }
+
+    const target = {
+      name: reading.name,
+      targetAmount: String(reading.targetAmount),
+      ...(reading.targetDate === null
+        ? { months: reading.months ?? 1 }
+        : { targetDate: reading.targetDate }),
+    };
+    let advice: Awaited<ReturnType<SavingsAdvisorService['advise']>>;
+    try {
+      advice = await this.advisor.advise(userId, { currency, request: target });
+    } catch (error) {
+      if (!(error instanceof BadRequestException)) throw error;
+      return direct(error.message, error.message);
+    }
+
+    const { plan } = advice;
+    if (kind === 'confirm' && plan.request) {
+      return direct(
+        `Mình hiểu bạn muốn có ${goal} trong ${plan.request.months} tháng, ` +
+          `đến ${formatDateDisplay(plan.request.targetDate)}. Đúng không? ` +
+          'Nếu chưa đúng, bạn hãy gõ lại số tiền hoặc thời hạn.',
+        'Đây là một mục tiêu mới, chưa được lưu. Bạn xác nhận để xem kế hoạch.',
+        { ...plan.request, currency, confirmationMessage: confirmationMessage(reading, currency) },
+      );
+    }
+    return {
+      ...(await this.wordPlan(context, plan, [], fallbackPlanReply(plan), dto.message)),
+      intent: 'PLAN',
+      plan,
+      planConfirmation: null,
+      clarification: null,
+    };
+  }
+
+  /** Null when the message names no category and does not ask for cuts either. */
+  private async spendingReply(
+    userId: string,
+    context: SavingsAiContext,
+    wantsToSpendLess: boolean,
+    dto: SavingsChatRequestDto,
+  ): Promise<PlanReply | null> {
+    const { plan, profile } = await this.advisor.advise(userId, {
+      currency: context.currency,
+      request: null,
+    });
+    const asked = spendingCategoryAsked(dto.message, profile.categories);
+    if (!asked && !wantsToSpendLess) return null;
+    const cut = plan.cuts.find((item) => item.categoryId === asked?.categoryId) ?? null;
+    const reply = asked
+      ? fallbackCategoryReply(asked, cut, plan.currency)
+      : fallbackSpendLessReply(plan, profile.categories);
+    return {
+      ...(await this.wordPlan(
+        context,
+        plan,
+        asked ? [asked] : profile.categories,
+        reply,
+        dto.message,
+      )),
+      intent: 'REDUCE_SPENDING',
+      // The answer about one category stands on its own; the list was shown before.
+      plan: asked ? null : plan,
+      planConfirmation: null,
+      clarification: null,
+    };
+  }
+
+  /** Lets the model word a finished plan, or keeps the rule-based text. */
+  private async wordPlan(
+    context: SavingsAiContext,
+    plan: SavingsPlanDto,
+    categories: SpendingProfileCategoryDto[],
+    fallback: string,
+    question: string,
+  ): Promise<Pick<PlanReply, 'source' | 'reply' | 'references' | 'disclosure'>> {
+    const catalog = evidenceCatalog(context);
+    const ruleBased = (reason: AiFallbackReason) => ({
+      source: 'FALLBACK' as const,
+      reply: fallback,
+      references: [],
+      disclosure: this.disclosure(reason, false),
+    });
+    if (!this.llm.enabled) return ruleBased('disabled');
+    // Nothing was calculated, so there is nothing to explain.
+    if (plan.status !== 'available') return ruleBased('not_needed');
+
+    const aiCategories = categories.map(toAiCategory);
+    const prompt = buildPlanPrompt(plan, aiCategories, question, PLAN_EVIDENCE);
+    try {
+      const result = await this.llm.complete({ ...prompt, maxTokens: outputBudget(1_200) });
+      const parsed = parseChatReply(
+        result.text,
+        collectPlanNumbers(plan, aiCategories),
+        new Set(PLAN_EVIDENCE),
+      );
+      return {
+        source: 'AI',
+        reply: parsed.reply,
+        references: evidenceList(parsed.referenceKeys, catalog),
+        disclosure: this.disclosure(null, true),
+      };
+    } catch (error) {
+      return ruleBased(reasonFor(error));
+    }
   }
 
   private async runScenario(
@@ -559,6 +748,7 @@ function scenarioGoalStatus(progressStatus: string): string {
 }
 
 function classifyIntent(message: string): SavingsChatIntent {
+  if (asksAboutFinancialHealth(message)) return 'HEALTH';
   const text = normalizeText(message);
   if (/(tien do|tinh hinh|trang thai|sao roi|dang the nao)/.test(text)) return 'STATUS';
   if (/(uu tien|nen gop|muc tieu nao|thu tu)/.test(text)) return 'PRIORITY';

@@ -36,6 +36,12 @@ export function currentMonthRange(timeZone: string): {
   };
 }
 
+/** `YYYY-MM` of the month after the current one. */
+export function nextMonth(timeZone: string): string {
+  const [year, month] = todayInTimeZone(timeZone).split('-').map(Number);
+  return new Date(Date.UTC(year, month, 1)).toISOString().slice(0, 7);
+}
+
 export function lastMonthsRange(timeZone: string, count: number): { from: string; to: string } {
   const today = todayInTimeZone(timeZone);
   const [year, month] = today.split('-').map(Number);

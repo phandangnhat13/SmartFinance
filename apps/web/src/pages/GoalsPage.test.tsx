@@ -14,6 +14,7 @@ import type { ReactNode } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { todayInTimeZone } from '../lib/date';
+import type { PrefillState } from '../lib/prefill';
 import { GoalsPage } from './GoalsPage';
 
 // Recharts cannot measure a container in jsdom; the real chart is exercised by
@@ -372,11 +373,11 @@ function createServer(initialGoals: GoalDto[]) {
   };
 }
 
-function renderPage() {
+function renderPage(state?: PrefillState) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={queryClient}>
-      <MemoryRouter>
+      <MemoryRouter initialEntries={[{ pathname: '/goals', state }]}>
         <GoalsPage />
       </MemoryRouter>
     </QueryClientProvider>,
@@ -605,6 +606,42 @@ describe('GoalsPage — list, progress and recommendations', () => {
 });
 
 describe('GoalsPage — create and edit', () => {
+  it('opens the form with a suggested plan and saves only on submit', async () => {
+    const user = userEvent.setup();
+    const server = createServer([]);
+    renderPage({
+      goalPrefill: {
+        name: 'Mua laptop',
+        targetAmount: '20000000.00',
+        targetDate: '2099-07-23',
+        currency: 'VND',
+      },
+    });
+
+    expect(await screen.findByLabelText('Tên mục tiêu')).toHaveValue('Mua laptop');
+    expect(screen.getByLabelText('Số tiền mục tiêu')).toHaveValue('20000000.00');
+    expect(callsFor(server, 'POST', '/goals')).toEqual([]);
+
+    await user.click(screen.getByRole('button', { name: 'Lưu' }));
+    await waitFor(() => expect(callsFor(server, 'POST', '/goals')).toHaveLength(1));
+    expect(callsFor(server, 'POST', '/goals')[0].body).toEqual({
+      name: 'Mua laptop',
+      targetAmount: '20000000.00',
+      currency: 'VND',
+      startDate: todayInTimeZone('Asia/Ho_Chi_Minh'),
+      targetDate: '2099-07-23',
+    });
+  });
+
+  it('offers the planner even before the first goal exists', async () => {
+    createServer([]);
+    renderPage();
+
+    expect(
+      await screen.findByRole('region', { name: 'Lập kế hoạch cho mục tiêu mới' }),
+    ).toBeInTheDocument();
+  });
+
   it('creates a goal with the entered data and no unknown fields', async () => {
     const user = userEvent.setup();
     const server = createServer([]);

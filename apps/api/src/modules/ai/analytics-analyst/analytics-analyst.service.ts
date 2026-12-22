@@ -25,6 +25,7 @@ import {
   type LlmProvider,
 } from '../llm/llm.types';
 import { normalizeText } from '../savings-assistant/savings-intent';
+import { asksAboutFinancialHealth } from '../savings-assistant/savings-plan-request';
 import {
   analyticsEvidenceCatalog,
   analyticsEvidenceList,
@@ -482,7 +483,12 @@ function mentionsNextMonth(message: string): boolean {
 
 function classifyIntent(message: string): AnalyticsAiChatIntent {
   const text = normalizeText(message);
-  if (/(suc khoe|lanh manh|diem|score|danh gia|xep loai)/.test(text)) return 'HEALTH';
+  if (
+    asksAboutFinancialHealth(message) ||
+    /(suc khoe|lanh manh|diem|score|danh gia|xep loai)/.test(text)
+  ) {
+    return 'HEALTH';
+  }
   if (/(du bao|forecast|sap toi|cuoi thang)/.test(text) || mentionsNextMonth(message)) {
     return 'FORECAST';
   }

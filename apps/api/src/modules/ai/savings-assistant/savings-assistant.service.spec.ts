@@ -1,15 +1,26 @@
 import { BadRequestException } from '@nestjs/common';
 import type {
   GoalProgressDto,
+  SavingsPlanDto,
   SavingsProgressDto,
   SavingsRecommendationsDto,
   SavingsSimulationDto,
+  SpendingProfileCategoryDto,
+  SpendingProfileDto,
 } from '@smart-finance/shared-types';
 import { SavingsRecommendationService } from '../../insights/savings-recommendation.service';
+import { buildSavingsPlan, type SavingsPlanTarget } from '../../savings/savings-advisor';
+import type { SavingsAdvisorService } from '../../savings/savings-advisor.service';
 import { SavingsPlanService } from '../../savings/savings-plan.service';
 import { SavingsProgressService } from '../../savings/savings-progress.service';
 import { LlmUnavailableError, type LlmProvider } from '../llm/llm.types';
 import { SavingsAssistantService } from './savings-assistant.service';
+import { collectPlanNumbers, findInventedNumbers } from './savings-context';
+import {
+  fallbackCategoryReply,
+  fallbackPlanReply,
+  fallbackSpendLessReply,
+} from './savings-fallback';
 
 const USER = 'user-1';
 
@@ -206,6 +217,88 @@ function makeLlm(options: { enabled: boolean; reply?: string; error?: Error }) {
   } satisfies LlmProvider;
 }
 
+function profileCategory(
+  categoryName: string,
+  categorySlug: string,
+  overrides: Partial<SpendingProfileCategoryDto>,
+): SpendingProfileCategoryDto {
+  return {
+    categoryId: `id-${categorySlug}`,
+    categoryName,
+    categorySlug,
+    spendingClass: 'mixed',
+    typicalMonthly: '4000000.00',
+    lowerQuartileMonthly: '3000000.00',
+    monthsWithSpending: 6,
+    monthlyTotals: [{ month: '2026-09', amount: '4000000.00' }],
+    trend: {
+      previousMonthly: '3500000.00',
+      recentMonthly: '4200000.00',
+      changeAmount: '700000.00',
+      changePercent: 20,
+      direction: 'up',
+    },
+    recurringMonthly: '0.00',
+    recurringPayments: [],
+    ...overrides,
+  };
+}
+
+const PROFILE = {
+  status: 'available',
+  reason: null,
+  analyzedMonths: ['2026-04', '2026-05', '2026-06', '2026-07', '2026-08', '2026-09'],
+  categories: [
+    profileCategory('Nhà ở/Hóa đơn', 'housing', {
+      spendingClass: 'essential',
+      typicalMonthly: '6000000.00',
+      lowerQuartileMonthly: '6000000.00',
+      recurringMonthly: '6000000.00',
+      recurringPayments: [
+        {
+          description: 'Tiền nhà cô Lan',
+          amount: '6000000.00',
+          previousAmount: null,
+          occurrences: 6,
+          firstPaidOn: '2026-04-02',
+          lastPaidOn: '2026-09-02',
+        },
+      ],
+      trend: null,
+    }),
+    profileCategory('Ăn uống', 'food', {}),
+    profileCategory('Mua sắm', 'shopping', {
+      spendingClass: 'discretionary',
+      typicalMonthly: '2000000.00',
+      lowerQuartileMonthly: '1500000.00',
+    }),
+  ],
+} as unknown as SpendingProfileDto;
+
+/** The real engine on fixed figures: income 15.0m, spending 12.5m, cuts 1.1m. */
+function planFor(request: SavingsPlanTarget | null, months = 6): SavingsPlanDto {
+  return {
+    ...buildSavingsPlan({
+      currency: 'VND',
+      today: '2026-10-30',
+      request,
+      capacity: {
+        status: 'available',
+        reason: null,
+        averageMonthlyExpense: '12500000.00',
+        monthsAnalyzed: months,
+        confidence: 'high',
+      },
+      monthlyIncomes: Array(months).fill('15000000.00'),
+      committedMonthly: '0.00',
+      profile: PROFILE,
+      fixedCategoryIds: [],
+    }),
+    timezone: 'Asia/Ho_Chi_Minh',
+    generatedAt: '2026-10-30T03:00:00.000Z',
+  };
+}
+
 function makeService(llm: LlmProvider) {
   const recommendations = {
     recommend: jest.fn(async (_userId: string, query: { currency?: string }) =>
@@ -219,13 +312,20 @@ function makeService(llm: LlmProvider) {
     simulate: jest.fn(async (_userId: string, _input: unknown) => SIMULATION),
     applyAdjustment: jest.fn(),
   };
+  const advisor = {
+    advise: jest.fn(async (_userId: string, options: { request: SavingsPlanTarget | null }) => ({
+      plan: planFor(options.request),
+      profile: PROFILE,
+    })),
+  };
   const service = new SavingsAssistantService(
     recommendations as unknown as SavingsRecommendationService,
     progress as unknown as SavingsProgressService,
     plans as unknown as SavingsPlanService,
+    advisor as unknown as SavingsAdvisorService,
     llm,
   );
-  return { service, recommendations, progress, plans };
+  return { service, recommendations, progress, plans, advisor };
 }
 
 const VALID_EXPLANATION = JSON.stringify({
@@ -528,11 +628,8 @@ describe('SavingsAssistantService', () => {
     });
 
     it.each([
-      'Làm sao để giảm chi tiêu tháng sau?',
       'Tôi nên tiết kiệm bao nhiêu mỗi tháng?',
-      'Khoản nào đang chi quá tay?',
       'Làm thế nào để tiết kiệm nhiều hơn?',
-      'Tôi có nên cắt giảm chi tiêu không?',
       'Gợi ý cho tôi cách để dành tiền',
       'Tôi có thể tiết kiệm thêm ở đâu?',
       'Kế hoạch tiết kiệm của tôi có hợp lý không?',
@@ -582,6 +679,231 @@ describe('SavingsAssistantService', () => {
       expect(plans.simulate).not.toHaveBeenCalled();
       expect(result.scenario).toBeNull();
       expect(result.clarification).toContain('mục tiêu mới');
+    });
+  });
+
+  describe('chat: planning a new goal', () => {
+    const ASK = 'Tôi muốn tiết kiệm 20 triệu để mua laptop trong 6 tháng';
+    const history = [{ role: 'user' as const, content: ASK }];
+    const reply = (text: string) => JSON.stringify({ reply: text, referenceKeys: ['capacity'] });
+
+    it('repeats its reading and waits for a yes', async () => {
+      const llm = makeLlm({ enabled: true });
+      const { service } = makeService(llm);
+
+      const result = await service.chat(USER, { message: ASK });
+
+      expect(result).toMatchObject({
+        intent: 'PLAN',
+        plan: null,
+        planConfirmation: {
+          name: 'Mua laptop',
+          targetAmount: '20000000.00',
+          months: 6,
+          targetDate: '2027-04-30',
+          currency: 'VND',
+        },
+      });
+      expect(result.reply).toContain('20.000.000 VND cho “Mua laptop” trong 6 tháng');
+      expect(llm.complete).not.toHaveBeenCalled();
+    });
+
+    it('calculates after the button sentence, without any history', async () => {
+      const { service } = makeService(makeLlm({ enabled: false }));
+      const asked = await service.chat(USER, { message: ASK });
+
+      const result = await service.chat(USER, {
+        message: asked.planConfirmation!.confirmationMessage,
+      });
+
+      expect(result).toMatchObject({ intent: 'PLAN', source: 'FALLBACK', planConfirmation: null });
+      expect(result.plan?.request?.name).toBe('Mua laptop');
+      // 80% of (2.5m + 1.1m) = 2.88m against 3,333,334.
+      expect(result.plan?.options[0].result).toBe('TIGHT');
+      expect(result.reply).toContain('3.333.334 VND/tháng');
+      expect(result.reply).toContain('453.334 VND từ khoản dự phòng');
+    });
+
+    it('gives the same plan to the model and keeps its wording', async () => {
+      const text = 'Bạn cần 3.333.334 VND mỗi tháng, tức phải dùng 453.334 VND dự phòng.';
+      const llm = makeLlm({ enabled: true, reply: reply(text) });
+      const { service } = makeService(llm);
+
+      const result = await service.chat(USER, { message: 'Đúng', history });
+
+      expect(result).toMatchObject({ source: 'AI', intent: 'PLAN', reply: text });
+      expect(result.plan?.options[0].result).toBe('TIGHT');
+      expect(result.references.map((item) => item.label)).toEqual([
+        'Mức tiết kiệm đề xuất mỗi tháng',
+      ]);
+      const sent = JSON.parse(llm.complete.mock.calls[0][0].user) as {
+        context: { plan: SavingsPlanDto };
+      };
+      expect(sent.context.plan).toEqual(result.plan);
+    });
+
+    it.each([
+      'Bạn chỉ cần góp 3.300.000 VND mỗi tháng.',
+      'Bạn nên giảm ăn uống 40%.',
+      'Cần khoảng ba triệu mỗi tháng.',
+    ])('drops the model text "%s" but keeps the plan', async (text) => {
+      const { service } = makeService(makeLlm({ enabled: true, reply: reply(text) }));
+
+      const result = await service.chat(USER, { message: 'Đúng', history });
+
+      expect(result.source).toBe('FALLBACK');
+      expect(result.disclosure.fallbackReason).toBe('invalid_response');
+      expect(result.reply).toContain('3.333.334');
+      expect(result.plan?.options[0].requiredMonthly).toBe('3333334.00');
+    });
+
+    it('asks for a missing deadline', async () => {
+      const { service, advisor } = makeService(makeLlm({ enabled: false }));
+
+      const result = await service.chat(USER, {
+        message: 'Tôi muốn tiết kiệm 20 triệu để mua laptop',
+      });
+
+      expect(result).toMatchObject({ intent: 'PLAN', plan: null, planConfirmation: null });
+      expect(result.reply).toContain('trong bao lâu');
+      expect(advisor.advise).not.toHaveBeenCalled();
+    });
+
+    it('turns a rejected deadline into an answer', async () => {
+      const { service, advisor } = makeService(makeLlm({ enabled: false }));
+      advisor.advise.mockRejectedValueOnce(new BadRequestException('Ngày đích phải sau hôm nay'));
+
+      const result = await service.chat(USER, { message: ASK });
+
+      expect(result.reply).toBe('Ngày đích phải sau hôm nay');
+      expect(result.planConfirmation).toBeNull();
+    });
+  });
+
+  describe('chat: spending less', () => {
+    it.each([
+      'Làm sao để giảm chi tiêu tháng sau?',
+      'Khoản nào đang chi quá tay?',
+      'Tôi có nên cắt giảm chi tiêu không?',
+      'Tôi muốn giảm chi 1 triệu mỗi tháng',
+      'Nếu tôi cắt giảm chi tiêu thì sao?',
+    ])('answers "%s" with the possible cuts', async (message) => {
+      const { service, plans } = makeService(makeLlm({ enabled: false }));
+
+      const result = await service.chat(USER, { message });
+
+      expect(result).toMatchObject({ intent: 'REDUCE_SPENDING', scenario: null });
+      expect(result.plan).toMatchObject({ request: null, totalCutMonthly: '1100000.00' });
+      expect(result.reply).toContain('1.100.000 VND/tháng');
+      expect(result.reply).toContain('Ăn uống (tăng 20%)');
+      expect(plans.simulate).not.toHaveBeenCalled();
+    });
+
+    it('still simulates a contribution that mentions spending', async () => {
+      const { service, plans } = makeService(makeLlm({ enabled: false }));
+
+      const result = await service.chat(USER, {
+        message: 'Nếu tôi giảm chi để góp 3 triệu mỗi tháng thì sao?',
+      });
+
+      expect(result.intent).toBe('SCENARIO');
+      expect(plans.simulate).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(['Tháng sau tôi nên giảm chi ở đâu?', 'Tại sao không giảm hóa đơn?'])(
+      'sends the model figures but no transaction text for "%s"',
+      async (message) => {
+        const llm = makeLlm({
+          enabled: true,
+          reply: JSON.stringify({ reply: 'Đây là nhận xét.', referenceKeys: [] }),
+        });
+        const { service } = makeService(llm);
+
+        const result = await service.chat(USER, { message });
+
+        const { user } = llm.complete.mock.calls[0][0];
+        expect(result.source).toBe('AI');
+        expect(user).toContain('"recurringMonthly":"6000000.00"');
+        expect(user).not.toContain('cô Lan');
+        expect(user).not.toContain('2026-09-02');
+      },
+    );
+
+    it('explains one category with its figures and its rule', async () => {
+      const { service } = makeService(makeLlm({ enabled: false }));
+
+      const food = await service.chat(USER, { message: 'Tại sao lại là ăn uống?' });
+      expect(food).toMatchObject({ intent: 'REDUCE_SPENDING', plan: null });
+      expect(food.reply).toContain('thường chi 4.000.000 VND/tháng');
+      expect(food.reply).toContain('tháng thấp ở mức 3.000.000 VND');
+      expect(food.reply).toContain('tối đa 15%');
+      expect(food.reply).toContain('600.000 VND');
+
+      const shopping = await service.chat(USER, { message: 'Vì sao giảm mua sắm?' });
+      expect(shopping.reply).toContain('dừng ở 500.000 VND');
+
+      const housing = await service.chat(USER, { message: 'Tại sao không giảm hóa đơn?' });
+      expect(housing.reply).toContain('không gợi ý giảm khoản này vì thuộc nhóm thiết yếu');
+    });
+  });
+
+  it('points health questions to the analyst without asking the model', async () => {
+    const llm = makeLlm({ enabled: true });
+    const { service } = makeService(llm);
+
+    const result = await service.chat(USER, { message: 'Tài chính của tôi có ổn không?' });
+
+    expect(result.intent).toBe('HEALTH');
+    expect(result.reply).toContain('Phân tích');
+    expect(llm.complete).not.toHaveBeenCalled();
+  });
+
+  describe('rule-based plan texts', () => {
+    const { categories } = PROFILE;
+
+    it.each([
+      ['achievable', { name: null, targetAmount: '6000000', months: 6 }, 'nằm trong khả năng'],
+      ['with cuts', { name: 'A', targetAmount: '15000000', months: 6 }, 'giảm chi thêm khoảng'],
+      ['tight', { name: 'B', targetAmount: '20000000', months: 6 }, 'từ khoản dự phòng'],
+      ['not realistic', { name: 'C', targetAmount: '90000000', months: 6 }, 'chưa khả thi'],
+      ['by date', { name: null, targetAmount: '20000000', targetDate: '2027-06-30' }, '30/06/2027'],
+    ])('never states a figure missing from the plan: %s', (_name, request, expected) => {
+      const plan = planFor(request);
+      const text = fallbackPlanReply(plan);
+
+      expect(text).toContain(expected);
+      expect(text).toContain('không phải cam kết');
+      expect(findInventedNumbers(text, collectPlanNumbers(plan, []))).toEqual([]);
+    });
+
+    it('never states a figure missing from the profile', () => {
+      const plan = planFor(null);
+      const texts = [
+        fallbackSpendLessReply(plan, categories),
+        ...categories.map((category) =>
+          fallbackCategoryReply(
+            category,
+            plan.cuts.find((cut) => cut.categoryId === category.categoryId) ?? null,
+            'VND',
+          ),
+        ),
+      ];
+      texts.forEach((text) =>
+        expect(findInventedNumbers(text, collectPlanNumbers(plan, categories))).toEqual([]),
+      );
+    });
+
+    it('explains why nothing can be suggested', () => {
+      const plan = {
+        ...planFor(null),
+        status: 'insufficient_data' as const,
+        cuts: [],
+        cutsWithheld: 'too_few_months' as const,
+        warnings: ['Cần ít nhất 3 tháng đã kết thúc.'],
+      };
+      expect(fallbackSpendLessReply(plan, [])).toBe(
+        'Chưa đủ dữ liệu để gợi ý giảm chi. Cần ít nhất 3 tháng đã kết thúc.',
+      );
     });
   });
 });

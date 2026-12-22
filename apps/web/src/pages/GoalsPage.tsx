@@ -29,6 +29,7 @@ import {
 } from '../components/ui';
 import { SavingsProgressDashboard } from '../components/SavingsProgressDashboard';
 import { SavingsAssistantPanel } from '../components/SavingsAssistantPanel';
+import { SavingsPlanner } from '../components/SavingsPlanner';
 import { SavingsRecommendations } from '../components/SavingsRecommendations';
 import { GoalProgressPanel } from '../components/GoalProgressPanel';
 import { useAuth } from '../context/AuthContext';
@@ -36,6 +37,7 @@ import { api, errorMessage } from '../lib/api';
 import { COMMON_CURRENCIES } from '../lib/currencies';
 import { inputToIso, isoToInput, todayInTimeZone } from '../lib/date';
 import { formatDate, formatMoney } from '../lib/format';
+import { useNavigationPrefill, type GoalPrefill } from '../lib/prefill';
 
 const MONEY_REGEX = /^(?:0|[1-9]\d{0,14})(?:\.\d{1,2})?$/;
 
@@ -289,7 +291,7 @@ export function GoalsPage() {
     [currencies, defaultCurrency],
   );
 
-  function openCreate() {
+  function openCreate(prefill?: GoalPrefill) {
     setEditing(null);
     setFormError(null);
     goalForm.reset({
@@ -297,11 +299,14 @@ export function GoalsPage() {
       description: '',
       targetAmount: '',
       currency: defaultCurrency,
-      startDate: todayInTimeZone(timezone),
       targetDate: '',
+      ...prefill,
+      startDate: todayInTimeZone(timezone),
     });
     setFormOpen(true);
   }
+
+  useNavigationPrefill('goalPrefill', openCreate);
 
   function openEdit(goal: GoalDto) {
     if (goal.status === 'ARCHIVED') return;
@@ -405,7 +410,7 @@ export function GoalsPage() {
         title="Mục tiêu tiết kiệm"
         description="Lập kế hoạch tiết kiệm theo từng mục tiêu và ghi nhận số tiền thực tế đã dành riêng."
         actions={
-          <button type="button" className="btn-primary" onClick={openCreate}>
+          <button type="button" className="btn-primary" onClick={() => openCreate()}>
             <Plus className="h-4 w-4" aria-hidden /> Thêm mục tiêu
           </button>
         }
@@ -454,15 +459,20 @@ export function GoalsPage() {
           onRetry={() => void goalsQuery.refetch()}
         />
       ) : visibleGoals.length === 0 ? (
-        <EmptyState
-          title="Chưa có mục tiêu"
-          description="Tạo mục tiêu như mua laptop, quỹ khẩn cấp hay du lịch, rồi ghi nhận từng khoản tiết kiệm."
-          action={
-            <button type="button" className="btn-primary" onClick={openCreate}>
-              Thêm mục tiêu
-            </button>
-          }
-        />
+        <>
+          <div className="mb-6">
+            <EmptyState
+              title="Chưa có mục tiêu"
+              description="Tạo mục tiêu như mua laptop, quỹ khẩn cấp hay du lịch, rồi ghi nhận từng khoản tiết kiệm."
+              action={
+                <button type="button" className="btn-primary" onClick={() => openCreate()}>
+                  Thêm mục tiêu
+                </button>
+              }
+            />
+          </div>
+          <SavingsPlanner currency={currency} onCreateGoal={openCreate} />
+        </>
       ) : (
         <>
           <SavingsProgressDashboard
@@ -597,6 +607,8 @@ export function GoalsPage() {
           </div>
 
           <SavingsRecommendations currency={currency} timezone={timezone} />
+
+          <SavingsPlanner currency={currency} onCreateGoal={openCreate} />
 
           <SavingsAssistantPanel
             currency={currency}

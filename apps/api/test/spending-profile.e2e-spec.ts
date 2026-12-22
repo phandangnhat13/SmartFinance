@@ -175,6 +175,7 @@ describe('Spending profile API (e2e)', () => {
       {
         categoryId: housingId,
         categoryName: 'Nhà ở/Hóa đơn',
+        categorySlug: 'housing',
         spendingClass: 'essential',
         typicalMonthly: '6000000.00',
         lowerQuartileMonthly: '6000000.00',
@@ -202,6 +203,7 @@ describe('Spending profile API (e2e)', () => {
       {
         categoryId: foodId,
         categoryName: 'Ăn uống',
+        categorySlug: 'food',
         spendingClass: 'mixed',
         typicalMonthly: '3500000.00',
         lowerQuartileMonthly: '3000000.00',
@@ -227,6 +229,7 @@ describe('Spending profile API (e2e)', () => {
       {
         categoryId: petsId,
         categoryName: 'Thú cưng',
+        categorySlug: null,
         spendingClass: 'unclassified',
         typicalMonthly: '0.00',
         lowerQuartileMonthly: '0.00',

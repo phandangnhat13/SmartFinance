@@ -1,6 +1,6 @@
-import type { SavingsSimulationDto } from '@smart-finance/shared-types';
+import type { SavingsPlanDto, SavingsSimulationDto } from '@smart-finance/shared-types';
 import { LlmInvalidResponseError } from '../llm/llm.types';
-import type { SavingsAiContext } from './savings-context';
+import type { SavingsAiCategory, SavingsAiContext } from './savings-context';
 import { findInventedNumbers } from './savings-context';
 
 /**
@@ -137,6 +137,31 @@ export function buildScenarioExplanationPrompt(
       question,
       context,
       simulation,
+      availableEvidenceKeys: evidenceKeys,
+      schema: CHAT_SCHEMA,
+    }),
+  };
+}
+
+/** Only the finished plan is sent, so nothing else can end up in the answer. */
+export function buildPlanPrompt(
+  plan: SavingsPlanDto,
+  categories: readonly SavingsAiCategory[],
+  question: string,
+  evidenceKeys: string[],
+) {
+  return {
+    system: SAVINGS_SYSTEM_PROMPT,
+    user: JSON.stringify({
+      task: 'EXPLAIN_SAVINGS_PLAN_RESULT',
+      instruction:
+        'Trả lời QUESTION bằng kết quả đã được hệ thống tính sẵn trong CONTEXT.plan và CONTEXT.categories. ' +
+        'Không tính lại, không làm tròn, không tự chọn mức giảm khác. Nếu có request: nêu kết luận trước, rồi mức cần góp, ' +
+        'khoản có thể giảm và phương án khác trong options. Mức cutMonthly là tối đa, không phải bắt buộc. ' +
+        'Có thể gợi ý thói quen gắn với từng danh mục, nhưng không gọi khoản chi nào là lãng phí, không khuyên vay hay đầu tư. ' +
+        'Nói rõ đây là ước tính và chưa có gì được lưu.',
+      question,
+      context: { plan, categories },
       availableEvidenceKeys: evidenceKeys,
       schema: CHAT_SCHEMA,
     }),
