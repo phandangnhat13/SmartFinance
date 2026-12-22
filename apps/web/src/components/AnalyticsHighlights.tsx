@@ -2,6 +2,7 @@ import type { AnalyticsPeriodComparisonDto } from '@smart-finance/shared-types';
 import { Sparkles } from 'lucide-react';
 import { openAiChat } from '../lib/ai-chat-events';
 import type { AiChatContext } from '../lib/ai-chat-context';
+import { comparedPeriodLabel } from '../lib/date';
 import { formatMoney, formatPercent, formatPercentMagnitude } from '../lib/format';
 import { Badge, HelpTip } from './ui';
 
@@ -124,7 +125,7 @@ export function AnalyticsHighlights({
             </HelpTip>
           </h2>
           <p className="mt-0.5 text-xs text-ink-muted">
-            Kỳ {current.period.label} so với kỳ {previous.period.label}.
+            Kỳ {current.period.label} so với kỳ {comparedPeriodLabel(previous.period)}.
           </p>
         </div>
       </div>

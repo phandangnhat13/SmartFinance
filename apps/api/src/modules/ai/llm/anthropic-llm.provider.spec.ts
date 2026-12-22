@@ -113,6 +113,40 @@ describe('AnthropicLlmProvider', () => {
     await expect(provider().complete(REQUEST)).rejects.toBeInstanceOf(LlmInvalidResponseError);
   });
 
+  it.each(['max_tokens', 'model_context_window_exceeded', 'refusal', 'pause_turn'])(
+    'rejects an unfinished answer (stop_reason %s) even when it has text',
+    async (stopReason) => {
+      fetchMock.mockResolvedValue(
+        jsonResponse({
+          model: 'claude-opus-5-5',
+          stop_reason: stopReason,
+          content: [{ type: 'text', text: '{"reply":"Bạn nên giữ lại khoản dự phòng"}' }],
+        }),
+      );
+
+      await expect(provider({ maxRetries: 2 }).complete(REQUEST)).rejects.toBeInstanceOf(
+        LlmInvalidResponseError,
+      );
+      // The same request would be cut at the same place, so it is not retried.
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('accepts a finished answer and ignores its thinking block', async () => {
+    fetchMock.mockResolvedValue(
+      jsonResponse({
+        model: 'claude-opus-5-5',
+        stop_reason: 'end_turn',
+        content: [
+          { type: 'thinking', thinking: '', signature: 'x' },
+          { type: 'text', text: 'xong' },
+        ],
+      }),
+    );
+
+    await expect(provider().complete(REQUEST)).resolves.toMatchObject({ text: 'xong' });
+  });
+
   it('never includes the key or data in the thrown error message', async () => {
     fetchMock.mockResolvedValue(jsonResponse({}, 500));
     try {

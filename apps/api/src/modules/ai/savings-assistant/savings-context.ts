@@ -7,6 +7,7 @@ import type {
   SavingsRecommendationStatus,
 } from '@smart-finance/shared-types';
 import { SAFETY_BUFFER_PERCENT } from '../../insights/savings-recommendation';
+import { collectNumbers } from '../number-guard';
 
 /**
  * Structured, server-built savings context (M2e phase 1–2).
@@ -253,68 +254,11 @@ export function evidenceList(
 }
 
 /**
- * Every number the model is allowed to write: the context's own values,
- * calendars dates, and small counts (months, priorities, percentages).
+ * Every figure the model is allowed to write: the context's own values, plus
+ * any other backend result sent in the same prompt (a finished simulation).
  */
-export function collectAllowedNumbers(context: SavingsAiContext): Set<string> {
-  const allowed = new Set<string>();
-  for (let value = 0; value <= 120; value += 1) allowed.add(String(value));
-  for (let year = 2000; year <= 2100; year += 1) allowed.add(String(year));
-
-  const addString = (value: string) => {
-    const trimmed = value.trim();
-    if (!trimmed) return;
-    if (/^-?\d+(?:\.\d+)?$/.test(trimmed)) {
-      const numeric = Number(trimmed);
-      if (Number.isFinite(numeric)) {
-        allowed.add(String(numeric));
-        allowed.add(trimmed.replace(/[^\d]/g, ''));
-      }
-      return;
-    }
-    // Dates and periods: add each component ("2027-06-30" -> 2027, 06, 30).
-    trimmed
-      .split(/[^\d]+/)
-      .filter(Boolean)
-      .forEach((part) => allowed.add(String(Number(part))));
-  };
-
-  const walk = (value: unknown): void => {
-    if (typeof value === 'number') {
-      allowed.add(String(value));
-      return;
-    }
-    if (typeof value === 'string') {
-      addString(value);
-      return;
-    }
-    if (Array.isArray(value)) {
-      value.forEach(walk);
-      return;
-    }
-    if (value && typeof value === 'object') {
-      Object.values(value as Record<string, unknown>).forEach(walk);
-    }
-  };
-  walk(context);
-  return allowed;
+export function collectAllowedNumbers(context: SavingsAiContext, ...extra: unknown[]): Set<string> {
+  return collectNumbers(context, ...extra);
 }
 
-/**
- * Numbers written by the model that do not exist in the context. A non-empty
- * result means the model invented a financial value, so the response is
- * discarded and the deterministic fallback is used instead.
- */
-export function findInventedNumbers(text: string, allowed: Set<string>): string[] {
-  const matches =
-    text.match(/\d{1,3}(?:[.,]\d{3})+(?:[.,]\d{1,2})?|\d+(?:[.,]\d+)?/g)?.filter(Boolean) ?? [];
-  const invented: string[] = [];
-  matches.forEach((match) => {
-    const digits = match.replace(/[^\d]/g, '');
-    const asFloat = Number(match.replace(/\./g, '').replace(',', '.'));
-    const variants = new Set<string>([digits]);
-    if (Number.isFinite(asFloat)) variants.add(String(asFloat));
-    if (![...variants].some((variant) => allowed.has(variant))) invented.push(match);
-  });
-  return invented;
-}
+export { findInventedNumbers } from '../number-guard';

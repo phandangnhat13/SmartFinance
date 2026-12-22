@@ -268,6 +268,15 @@ describe('SavingsAssistantService', () => {
       expect(prompt.user).toContain('4000000.00');
     });
 
+    it('leaves room for thinking on top of the visible answer', async () => {
+      const llm = makeLlm({ enabled: true, reply: VALID_EXPLANATION });
+      const { service } = makeService(llm);
+
+      await service.explain(USER, {});
+
+      expect(llm.complete.mock.calls[0][0].maxTokens).toBeGreaterThanOrEqual(5_000);
+    });
+
     it('discards a model answer that invents a figure', async () => {
       const invented = VALID_EXPLANATION.replace('5.000.000 VND', '9.000.000 VND');
       const { service } = makeService(makeLlm({ enabled: true, reply: invented }));
@@ -403,6 +412,20 @@ describe('SavingsAssistantService', () => {
       expect(result.simulation).toBeNull();
     });
 
+    it('accepts a model reply that quotes the simulated figures', async () => {
+      const reply = 'Với 3.000.000 VND/tháng, tức thêm 625.000 VND, mục tiêu xong sau 7 tháng.';
+      const { service } = makeService(
+        makeLlm({ enabled: true, reply: JSON.stringify({ reply, referenceKeys: ['goal:g1'] }) }),
+      );
+
+      const result = await service.scenarioExplanation(USER, {
+        message: 'Nếu tôi góp 3.000.000 mỗi tháng cho mục tiêu Du lịch thì sao?',
+      });
+
+      expect(result.source).toBe('AI');
+      expect(result.explanation).toBe(reply);
+    });
+
     it('keeps the deterministic simulation even when the model reply is invalid', async () => {
       const { service } = makeService(
         makeLlm({ enabled: true, reply: '{"reply":"Bạn sẽ có 9.999.000 VND."}' }),
@@ -502,6 +525,63 @@ describe('SavingsAssistantService', () => {
       expect(result.scenario).toBeNull();
       expect(result.clarification).toContain('mục tiêu nào');
       expect(plans.simulate).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      'Làm sao để giảm chi tiêu tháng sau?',
+      'Tôi nên tiết kiệm bao nhiêu mỗi tháng?',
+      'Khoản nào đang chi quá tay?',
+      'Làm thế nào để tiết kiệm nhiều hơn?',
+      'Tôi có nên cắt giảm chi tiêu không?',
+      'Gợi ý cho tôi cách để dành tiền',
+      'Tôi có thể tiết kiệm thêm ở đâu?',
+      'Kế hoạch tiết kiệm của tôi có hợp lý không?',
+    ])('sends the advice question "%s" to the model', async (message) => {
+      const llm = makeLlm({
+        enabled: true,
+        reply: JSON.stringify({ reply: 'Đề xuất 4.000.000 VND mỗi tháng.', referenceKeys: [] }),
+      });
+      const { service } = makeService(llm);
+
+      const result = await service.chat(USER, { message });
+
+      expect(llm.complete).toHaveBeenCalledTimes(1);
+      expect(result.source).toBe('AI');
+      expect(result.intent).toBe('EXPLAIN');
+      expect(result.clarification).toBeNull();
+    });
+
+    it('answers an advice question with real figures when AI is disabled', async () => {
+      const { service } = makeService(makeLlm({ enabled: false }));
+
+      const result = await service.chat(USER, {
+        message: 'Tôi nên tiết kiệm bao nhiêu mỗi tháng?',
+      });
+
+      expect(result.source).toBe('FALLBACK');
+      expect(result.reply).toContain('4.000.000 VND/tháng');
+    });
+
+    it('still keeps a vague message away from the model', async () => {
+      const llm = makeLlm({ enabled: true, reply: '{"reply":"ok"}' });
+      const { service } = makeService(llm);
+
+      const result = await service.chat(USER, { message: 'xin chào' });
+
+      expect(result.intent).toBe('UNCLEAR');
+      expect(llm.complete).not.toHaveBeenCalled();
+    });
+
+    it('does not simulate a new goal against the only existing one', async () => {
+      const { service, plans } = makeService(makeLlm({ enabled: false }));
+
+      const result = await service.chat(USER, {
+        message: 'Tôi muốn tiết kiệm 20 triệu để mua laptop trong 6 tháng',
+      });
+
+      expect(plans.simulate).not.toHaveBeenCalled();
+      expect(result.scenario).toBeNull();
+      expect(result.clarification).toContain('mục tiêu mới');
     });
   });
 });

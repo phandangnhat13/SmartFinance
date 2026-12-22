@@ -5,7 +5,8 @@ import { DateTime } from 'luxon';
  *
  * Three transparent models are computed from completed calendar months:
  * - `historical_average`: mean of the months that actually had transactions.
- * - `weighted_moving_average`: last three data months weighted 3/2/1.
+ * - `weighted_moving_average`: last three data months, the most recent one
+ *   weighted 3, the one before 2 and the oldest 1.
  * - `linear_trend`: ordinary least squares on the data months, only with
  *   enough history.
  *
@@ -163,7 +164,8 @@ function mean(values: number[]): number | null {
 function weightedMovingAverage(values: number[]): number | null {
   if (values.length < 3) return null;
   const last = values.slice(-3);
-  const weights = [3, 2, 1];
+  // `values` run oldest to newest, so the newest month weighs the most.
+  const weights = [1, 2, 3];
   const totalWeight = 6;
   return last.reduce((sum, value, index) => sum + value * weights[index], 0) / totalWeight;
 }

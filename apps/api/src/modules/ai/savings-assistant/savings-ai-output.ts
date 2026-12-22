@@ -269,7 +269,10 @@ export function parseSuggestions(
         ? confidenceValue
         : 'medium';
     const limitations = optionalStringArray(suggestion, 'limitations').slice(0, 3);
-    assertNoInventedNumbers(`${title} ${explanation} ${expectedImpact}`, allowedNumbers);
+    assertNoInventedNumbers(
+      [title, explanation, expectedImpact, ...limitations].join('\n'),
+      allowedNumbers,
+    );
     return { title, explanation, expectedImpact, evidenceKeys, confidence, limitations };
   });
 }

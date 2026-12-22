@@ -21,6 +21,7 @@ import {
   LlmInvalidResponseError,
   LlmUnavailableError,
   LLM_PROVIDER,
+  outputBudget,
   type LlmProvider,
 } from '../llm/llm.types';
 import { normalizeText } from '../savings-assistant/savings-intent';
@@ -131,7 +132,7 @@ export class AnalyticsAnalystService {
 
     const prompt = buildSummaryPrompt(context, Object.keys(catalog));
     try {
-      const result = await this.llm.complete({ ...prompt, maxTokens: 1_600 });
+      const result = await this.llm.complete({ ...prompt, maxTokens: outputBudget(1_600) });
       const parsed = parseSummary(result.text, allowed, new Set(Object.keys(catalog)));
       const highlights: AnalyticsAiHighlightDto[] = parsed.highlights.map((highlight) => ({
         title: highlight.title,
@@ -194,7 +195,7 @@ export class AnalyticsAnalystService {
       Object.keys(catalog),
     );
     try {
-      const result = await this.llm.complete({ ...prompt, maxTokens: 1_800 });
+      const result = await this.llm.complete({ ...prompt, maxTokens: outputBudget(1_800) });
       const parsed = parseExplanation(result.text, allowed, new Set(Object.keys(catalog)));
       return {
         ...this.common(context, analyticsEvidenceList(parsed.evidenceKeys, catalog)),
@@ -239,7 +240,7 @@ export class AnalyticsAnalystService {
 
     const prompt = buildRecommendationsPrompt(context, Object.keys(catalog));
     try {
-      const result = await this.llm.complete({ ...prompt, maxTokens: 1_600 });
+      const result = await this.llm.complete({ ...prompt, maxTokens: outputBudget(1_600) });
       const parsed = parseRecommendations(result.text, allowed, new Set(Object.keys(catalog)));
       const recommendations: AnalyticsAiRecommendationDto[] = parsed.map((item, index) => ({
         id: `ai-${index + 1}`,
@@ -318,7 +319,7 @@ export class AnalyticsAnalystService {
 
     const prompt = buildChatPrompt(context, dto.message, Object.keys(catalog), history);
     try {
-      const result = await this.llm.complete({ ...prompt, maxTokens: 1_200 });
+      const result = await this.llm.complete({ ...prompt, maxTokens: outputBudget(1_200) });
       const parsed = parseChatReply(result.text, allowed, new Set(Object.keys(catalog)));
       return {
         ...this.common(context, analyticsEvidenceList(parsed.referenceKeys, catalog)),
@@ -465,10 +466,26 @@ export class AnalyticsAnalystService {
 
 /* ------------------------------ helpers ------------------------------ */
 
+/**
+ * "Tháng tới" (next month) and "tháng tôi…" ("mỗi tháng tôi có thể…") are the
+ * same letters once accents are stripped, so accents decide whenever the user
+ * typed any. Unaccented text falls back to the words around the phrase.
+ */
+function mentionsNextMonth(message: string): boolean {
+  const text = normalizeText(message);
+  const accented = message.normalize('NFC').toLowerCase().replace(/\s+/g, ' ').trim();
+  if (accented !== text) return /tháng tới(?!\p{L})/u.test(accented);
+  return /(?<!\b(?:moi|hang|tung|cac|nhung) )\bthang toi\b(?! (?:co|nen|da|dang|chi|muon|phai|can|se|kiem|tieu)\b)/.test(
+    text,
+  );
+}
+
 function classifyIntent(message: string): AnalyticsAiChatIntent {
   const text = normalizeText(message);
-  if (/(suc khoe|diem|score|danh gia|xep loai)/.test(text)) return 'HEALTH';
-  if (/(du bao|forecast|thang toi|sap toi|cuoi thang)/.test(text)) return 'FORECAST';
+  if (/(suc khoe|lanh manh|diem|score|danh gia|xep loai)/.test(text)) return 'HEALTH';
+  if (/(du bao|forecast|sap toi|cuoi thang)/.test(text) || mentionsNextMonth(message)) {
+    return 'FORECAST';
+  }
   if (/(ngan sach|budget|han muc)/.test(text)) return 'BUDGET';
   if (/(danh muc|category|nhom chi|chi nhieu|chi tieu theo)/.test(text)) return 'CATEGORY';
   if (/(tiet kiem|muc tieu|goal|gop von|khoan gop)/.test(text)) return 'SAVINGS';

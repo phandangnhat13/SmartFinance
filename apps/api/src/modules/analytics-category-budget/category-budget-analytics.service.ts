@@ -338,6 +338,7 @@ export class CategoryBudgetAnalyticsService {
     from: string;
     to: string;
     endExclusive: Date;
+    partial?: true;
   }) {
     return {
       kind: range.kind as 'month' | 'quarter' | 'year' | 'custom',
@@ -348,6 +349,7 @@ export class CategoryBudgetAnalyticsService {
         range.endExclusive.getTime() > Date.now()
           ? ('in_progress' as const)
           : ('complete' as const),
+      ...(range.partial ? { partial: true } : {}),
     };
   }
 

@@ -72,11 +72,14 @@ function currentMonthInstant(minutesAgo: number): string {
   return new Date(Math.max(monthStart + 60_000, now - minutesAgo * 60_000)).toISOString();
 }
 
-/** Noon local time on day 15 of the previous month, safely inside it. */
+/**
+ * Noon local time on day 1 of the previous month: a running month is compared
+ * with the same elapsed days, so only day 1 is included on every date.
+ */
 function previousMonthInstant(): string {
   const { year, month } = hcmDateParts();
   const previous = previousMonthOf(year, month);
-  return new Date(Date.UTC(previous.year, previous.month - 1, 15, 5, 0, 0)).toISOString();
+  return new Date(Date.UTC(previous.year, previous.month - 1, 1, 5, 0, 0)).toISOString();
 }
 
 async function expectOk(response: APIResponse, label: string) {

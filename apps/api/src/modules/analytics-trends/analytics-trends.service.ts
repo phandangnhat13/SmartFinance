@@ -358,6 +358,7 @@ export class AnalyticsTrendsService {
       from: range.from,
       to: range.to,
       status: this.periodStatus(range),
+      ...(range.partial ? { partial: true } : {}),
     };
   }
 

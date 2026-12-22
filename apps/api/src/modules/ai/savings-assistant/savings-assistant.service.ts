@@ -18,6 +18,7 @@ import {
   LlmInvalidResponseError,
   LlmUnavailableError,
   LLM_PROVIDER,
+  outputBudget,
   type LlmProvider,
 } from '../llm/llm.types';
 import type {
@@ -116,7 +117,7 @@ export class SavingsAssistantService {
 
     const prompt = buildExplanationPrompt(context, Object.keys(catalog));
     try {
-      const result = await this.llm.complete({ ...prompt, maxTokens: 1_600 });
+      const result = await this.llm.complete({ ...prompt, maxTokens: outputBudget(1_600) });
       const parsed = parseExplanation(result.text, allowed);
       return {
         ...base,
@@ -160,7 +161,7 @@ export class SavingsAssistantService {
 
     const prompt = buildSuggestionsPrompt(context, Object.keys(catalog));
     try {
-      const result = await this.llm.complete({ ...prompt, maxTokens: 1_600 });
+      const result = await this.llm.complete({ ...prompt, maxTokens: outputBudget(1_600) });
       const parsed = parseSuggestions(result.text, allowed, new Set(Object.keys(catalog)));
       const suggestions: SavingsSuggestionDto[] = parsed.map((item, index) => ({
         id: `ai-${index + 1}`,
@@ -308,7 +309,7 @@ export class SavingsAssistantService {
 
     const prompt = buildChatPrompt(context, dto.message, history, Object.keys(catalog));
     try {
-      const result = await this.llm.complete({ ...prompt, maxTokens: 1_200 });
+      const result = await this.llm.complete({ ...prompt, maxTokens: outputBudget(1_200) });
       const parsed = parseChatReply(result.text, allowed, new Set(Object.keys(catalog)));
       return {
         ...base,
@@ -420,7 +421,7 @@ export class SavingsAssistantService {
     }
 
     const catalog = evidenceCatalog(context);
-    const allowed = collectAllowedNumbers(context);
+    const allowed = collectAllowedNumbers(context, simulation);
     const prompt = buildScenarioExplanationPrompt(
       context,
       simulation,
@@ -428,7 +429,7 @@ export class SavingsAssistantService {
       Object.keys(catalog),
     );
     try {
-      const result = await this.llm.complete({ ...prompt, maxTokens: 1_200 });
+      const result = await this.llm.complete({ ...prompt, maxTokens: outputBudget(1_200) });
       const parsed = parseChatReply(result.text, allowed, new Set(Object.keys(catalog)));
       return {
         ...base,
@@ -562,6 +563,14 @@ function classifyIntent(message: string): SavingsChatIntent {
   if (/(tien do|tinh hinh|trang thai|sao roi|dang the nao)/.test(text)) return 'STATUS';
   if (/(uu tien|nen gop|muc tieu nao|thu tu)/.test(text)) return 'PRIORITY';
   if (/(tai sao|vi sao|giai thich|kha nang|20%|du phong|de xuat)/.test(text)) return 'EXPLAIN';
+  // Advice questions are answered from the same capacity figures as EXPLAIN.
+  if (
+    /(lam sao|lam the nao|lam gi|cach nao|bao nhieu|co nen|toi nen|co the tiet kiem|goi y|tu van|khuyen|cat giam|giam chi|chi qua|qua tay|chi nhieu|lang phi|hop ly|ke hoach)/.test(
+      text,
+    )
+  ) {
+    return 'EXPLAIN';
+  }
   return 'UNCLEAR';
 }
 

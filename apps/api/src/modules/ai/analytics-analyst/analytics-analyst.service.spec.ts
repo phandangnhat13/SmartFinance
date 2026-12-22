@@ -347,6 +347,23 @@ describe('AnalyticsAnalystService', () => {
       expect(JSON.parse(promptOf(llm).user).question).toBe('Ngân sách nào đang vượt hạn mức?');
     });
 
+    it.each([
+      ['Mỗi tháng tôi có thể tiết kiệm bao nhiêu?', 'SAVINGS'],
+      ['Hàng tháng tôi chi bao nhiêu?', 'SUMMARY'],
+      ['moi thang toi co the tiet kiem bao nhieu?', 'SAVINGS'],
+      ['Tháng tới tôi sẽ chi bao nhiêu?', 'FORECAST'],
+      ['thang toi toi se chi bao nhieu?', 'FORECAST'],
+      ['Chi tiêu tháng tới thế nào?', 'FORECAST'],
+      ['Tài chính của tôi có lành mạnh không?', 'HEALTH'],
+      ['Tình hình tài chính của tôi có lành mạnh không?', 'HEALTH'],
+    ])('routes "%s" to %s', async (message, intent) => {
+      const { service } = makeService(makeLlm({ enabled: false }));
+
+      const result = await service.chat(USER, { message });
+
+      expect(result.intent).toBe(intent);
+    });
+
     it('refuses a write request without calling the model', async () => {
       const llm = makeLlm({ enabled: true, reply: VALID_SUMMARY });
       const { service } = makeService(llm);

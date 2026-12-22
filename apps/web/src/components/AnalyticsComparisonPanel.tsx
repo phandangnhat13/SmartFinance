@@ -4,6 +4,7 @@ import type {
 } from '@smart-finance/shared-types';
 import { analyticsPeriodComparison } from '../lib/explanations';
 import type { AiChatContext } from '../lib/ai-chat-context';
+import { comparedPeriodLabel } from '../lib/date';
 import { formatMoney, formatPercent } from '../lib/format';
 import { AskAIAction, ExplainButton } from './Explain';
 import { Badge } from './ui';
@@ -88,7 +89,9 @@ export function AnalyticsComparisonPanel({
                 <PeriodStatus status={current.period.status} />
               </th>
               <th scope="col" className="py-2 pr-3 text-right font-medium">
-                <span className="block text-ink-secondary">{previous.period.label}</span>
+                <span className="block text-ink-secondary">
+                  {comparedPeriodLabel(previous.period)}
+                </span>
                 <PeriodStatus status={previous.period.status} />
               </th>
               <th scope="col" className="py-2 text-right font-medium">
@@ -189,8 +192,8 @@ export function AnalyticsComparisonPanel({
           className="mt-3 rounded-lg bg-warning-soft px-3 py-2 text-xs text-warning-strong"
           role="status"
         >
-          Kỳ trước ({previous.period.label}) chưa có giao dịch thu hoặc chi, nên không thể tính phần
-          trăm thay đổi. Các mức chênh lệch bằng tiền vẫn chính xác.
+          Kỳ trước ({comparedPeriodLabel(previous.period)}) chưa có giao dịch thu hoặc chi, nên
+          không thể tính phần trăm thay đổi. Các mức chênh lệch bằng tiền vẫn chính xác.
         </p>
       ) : null}
 

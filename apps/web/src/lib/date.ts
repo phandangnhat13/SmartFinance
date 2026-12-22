@@ -90,3 +90,17 @@ export function isoToInput(iso: string, timeZone: string): string {
 export function nowInput(timeZone: string): string {
   return isoToInput(new Date().toISOString(), timeZone);
 }
+
+/**
+ * Label of a compared period. A previous period that was cut to match a running
+ * one says so ("2025-05 (đến 15/05)"), because its totals are not the full month.
+ */
+export function comparedPeriodLabel(period: {
+  label: string;
+  to: string;
+  partial?: boolean;
+}): string {
+  if (!period.partial) return period.label;
+  const [, month, day] = period.to.split('-');
+  return `${period.label} (đến ${day}/${month})`;
+}

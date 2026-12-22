@@ -26,6 +26,8 @@ export interface ResolvedPeriodRange {
   start: Date;
   /** UTC instant of local midnight after `to`. */
   endExclusive: Date;
+  /** Set on a previous period cut to the days the running period has covered. */
+  partial?: true;
 }
 
 export interface ResolvedPeriod {
@@ -47,6 +49,10 @@ export interface AnalyticsPeriodInput {
  * of the same kind. Month/quarter/year periods use calendar boundaries (so QoQ
  * and YoY compare like with like); a custom range compares against the range of
  * the same length that ends the day before it starts.
+ *
+ * While the requested period is still running, its predecessor stops at the
+ * same calendar day: ten days of June are compared with ten days of May, not
+ * with all of it. The label stays the calendar one and `partial` marks the cut.
  */
 export function resolveAnalyticsPeriod(
   input: AnalyticsPeriodInput,
@@ -89,17 +95,41 @@ function resolveMonth(
   const current = resolveMonthPeriod(month, timezone);
   const previousLocal = local.minus({ months: 1 });
   const previous = resolveMonthPeriod(previousLocal.toFormat('yyyy-MM'), timezone);
+  const currentRange = monthRange('month', month, current.start, current.endExclusive, timezone);
 
   return {
-    current: monthRange('month', month, current.start, current.endExclusive, timezone),
-    previous: monthRange(
-      'month',
-      previousLocal.toFormat('yyyy-MM'),
-      previous.start,
-      previous.endExclusive,
-      timezone,
+    current: currentRange,
+    previous: cutToElapsedDays(
+      monthRange(
+        'month',
+        previousLocal.toFormat('yyyy-MM'),
+        previous.start,
+        previous.endExclusive,
+        timezone,
+      ),
+      currentRange,
+      1,
+      now,
     ),
   };
+}
+
+/**
+ * Shortens `previous` to the days `current` has already covered. `months` is
+ * the distance between the two periods; luxon clamps the day when the earlier
+ * month is shorter, so 31 March maps to the last day of February.
+ */
+function cutToElapsedDays(
+  previous: ResolvedPeriodRange,
+  current: ResolvedPeriodRange,
+  months: number,
+  now: DateTime,
+): ResolvedPeriodRange {
+  if (now.toJSDate() >= current.endExclusive) return previous;
+  const lastDay = now.startOf('day').minus({ months });
+  const endExclusive = lastDay.plus({ days: 1 }).toUTC().toJSDate();
+  if (endExclusive >= previous.endExclusive) return previous;
+  return { ...previous, to: lastDay.toISODate()!, endExclusive, partial: true };
 }
 
 function resolveQuarter(
@@ -129,15 +159,14 @@ function resolveQuarter(
 
   const previousStart = startLocal.minus({ months: 3 });
   const previousQuarter = Math.floor(previousStart.month / 3) + 1;
-  return {
-    current: rangeFromLocal('quarter', quarter, startLocal, startLocal.plus({ months: 3 })),
-    previous: rangeFromLocal(
-      'quarter',
-      `${previousStart.year}-Q${previousQuarter}`,
-      previousStart.startOf('month'),
-      previousStart.startOf('month').plus({ months: 3 }),
-    ),
-  };
+  const current = rangeFromLocal('quarter', quarter, startLocal, startLocal.plus({ months: 3 }));
+  const previous = rangeFromLocal(
+    'quarter',
+    `${previousStart.year}-Q${previousQuarter}`,
+    previousStart.startOf('month'),
+    previousStart.startOf('month').plus({ months: 3 }),
+  );
+  return { current, previous: cutToElapsedDays(previous, current, 3, now) };
 }
 
 function resolveYear(
@@ -159,10 +188,14 @@ function resolveYear(
     throw new InvalidPeriodError('Năm không hợp lệ');
   }
 
-  return {
-    current: rangeFromLocal('year', String(year), startLocal, startLocal.plus({ years: 1 })),
-    previous: rangeFromLocal('year', String(year - 1), startLocal.minus({ years: 1 }), startLocal),
-  };
+  const current = rangeFromLocal('year', String(year), startLocal, startLocal.plus({ years: 1 }));
+  const previous = rangeFromLocal(
+    'year',
+    String(year - 1),
+    startLocal.minus({ years: 1 }),
+    startLocal,
+  );
+  return { current, previous: cutToElapsedDays(previous, current, 12, now) };
 }
 
 function resolveCustom(

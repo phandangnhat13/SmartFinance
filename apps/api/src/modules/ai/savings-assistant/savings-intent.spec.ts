@@ -1,6 +1,7 @@
 import {
   extractAmounts,
   extractDate,
+  extractDurationMonths,
   interpretScenario,
   matchGoal,
   normalizeText,
@@ -119,6 +120,123 @@ describe('savings-intent', () => {
 
     it('treats a plain question as data, not a scenario', () => {
       const result = interpretScenario('Mục tiêu nào nên ưu tiên?', GOALS, TODAY);
+      expect(result.scenario).toBeNull();
+      expect(result.looksLikeScenario).toBe(false);
+    });
+  });
+
+  describe('extractDurationMonths', () => {
+    it.each([
+      ['trong 6 tháng', 6],
+      ['trong vòng 18 tháng', 18],
+      ['sau 1 năm', 12],
+      ['trong 1,5 năm', 18],
+      ['trong 1 năm rưỡi', 18],
+      ['trong nửa năm', 6],
+      ['trong sáu tháng', 6],
+      ['6 tháng nữa', 6],
+    ])('reads "%s" as %d months', (text, months) => {
+      expect(extractDurationMonths(`Tôi muốn tiết kiệm 20 triệu ${text}`)).toBe(months);
+    });
+
+    it.each([
+      'Trong 6 tháng qua tôi tiết kiệm được 20 triệu',
+      'Chi tiêu trong 3 tháng gần nhất',
+      'Góp 3 triệu mỗi tháng',
+      'Tiết kiệm từ tháng 6',
+    ])('does not read a plan length from "%s"', (text) => {
+      expect(extractDurationMonths(text)).toBeNull();
+    });
+  });
+
+  describe('new goals', () => {
+    const ONE_GOAL = [{ id: 'fund', name: 'Quỹ dự phòng', status: 'ACTIVE' }];
+
+    it.each([
+      'Tôi muốn tiết kiệm 20 triệu để mua laptop trong 6 tháng',
+      'Tôi muốn mua laptop 20 triệu trong 6 tháng',
+      'Tôi muốn tiết kiệm 20 triệu để mua laptop',
+      'Tôi muốn có 20 triệu trước 30/06/2027',
+      'Đặt mục tiêu tiết kiệm 20 triệu trong 6 tháng',
+      'Tôi nên tiết kiệm bao nhiêu mỗi tháng để mua laptop 20 triệu trong 6 tháng?',
+    ])('never assigns "%s" to the only active goal', (message) => {
+      const result = interpretScenario(message, ONE_GOAL, TODAY);
+      expect(result.scenario).toBeNull();
+      expect(result.monthlyAmount).toBeNull();
+      expect(result.goalId).toBeNull();
+      expect(result.looksLikeScenario).toBe(true);
+      expect(result.clarification).toContain('20.000.000');
+      expect(result.clarification).toContain('mục tiêu mới');
+    });
+
+    it('repeats the duration it understood', () => {
+      const result = interpretScenario(
+        'Tôi muốn tiết kiệm 20 triệu để mua laptop trong 6 tháng',
+        ONE_GOAL,
+        TODAY,
+      );
+      expect(result.clarification).toContain('6 tháng');
+    });
+
+    it('does not ask "which goal" when the user has none', () => {
+      const result = interpretScenario(
+        'Tôi muốn tiết kiệm 20 triệu để mua laptop trong 6 tháng',
+        [],
+        TODAY,
+      );
+      expect(result.scenario).toBeNull();
+      expect(result.clarification).not.toContain('mục tiêu nào');
+      expect(result.clarification).toContain('mục tiêu mới');
+    });
+
+    it('asks whether a total over a period is a total or a monthly amount for a named goal', () => {
+      const result = interpretScenario(
+        'Tiết kiệm 20 triệu trong 6 tháng cho mục tiêu Du lịch',
+        GOALS,
+        TODAY,
+      );
+      expect(result.scenario).toBeNull();
+      expect(result.goalId).toBe('g1');
+      expect(result.clarification).toContain('mỗi tháng');
+    });
+
+    it.each([
+      ['Góp 3 triệu mỗi tháng trong 6 tháng', '3000000'],
+      ['Nếu góp 3 triệu mỗi tháng trong 12 tháng thì được bao nhiêu?', '3000000'],
+      ['Nếu mỗi tháng tôi để dành 2 triệu thì sao?', '2000000'],
+      ['Góp 2.000.000đ/tháng', '2000000'],
+      ['Tôi muốn góp 3 triệu', '3000000'],
+      ['Tôi muốn góp định kỳ 3 triệu', '3000000'],
+      // "tháng tôi" (I, per month) must not be read as "tháng tới" (next month).
+      ['Một tháng tôi góp 3 triệu', '3000000'],
+    ])('still reads "%s" as a monthly amount for the only goal', (message, amount) => {
+      const result = interpretScenario(message, ONE_GOAL, TODAY);
+      expect(result.scenario).toBe('MONTHLY_AMOUNT');
+      expect(result.monthlyAmount).toBe(amount);
+      expect(result.goalId).toBe('fund');
+    });
+
+    it('still changes the target of the only goal when asked to', () => {
+      const result = interpretScenario(
+        'Tôi muốn đổi mục tiêu tiết kiệm thành 20 triệu',
+        ONE_GOAL,
+        TODAY,
+      );
+      expect(result.scenario).toBe('TARGET_AMOUNT');
+      expect(result.goalId).toBe('fund');
+    });
+  });
+
+  describe('advice questions', () => {
+    it.each([
+      'Tôi nên tiết kiệm bao nhiêu mỗi tháng?',
+      'Làm sao để tiết kiệm nhiều hơn?',
+      'Vì sao chưa đủ dữ liệu?',
+      'Tôi có nên để dành nhiều hơn không?',
+      'Tôi có 5 triệu thì nên làm gì?',
+      'Tiết kiệm được 5 triệu rồi thì làm gì tiếp?',
+    ])('does not mistake "%s" for an incomplete scenario', (message) => {
+      const result = interpretScenario(message, [GOALS[0]], TODAY);
       expect(result.scenario).toBeNull();
       expect(result.looksLikeScenario).toBe(false);
     });

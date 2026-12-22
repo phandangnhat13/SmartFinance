@@ -6,9 +6,10 @@
  * - Demo users/transactions are created ONLY when SEED_DEMO=true is passed
  *   explicitly. Nothing is deleted or overwritten.
  */
-import { PrismaClient, CategoryType, TransactionType } from '@prisma/client';
+import { PrismaClient, CategoryType } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import { AI_TAXONOMY } from '@smart-finance/shared-types';
+import { buildDemoData, DEMO_BANK_OPENING, DEMO_CASH_OPENING } from './demo-data';
 
 const prisma = new PrismaClient();
 
@@ -74,7 +75,7 @@ async function seedDemo(): Promise<void> {
       userId: user.id,
       name: 'Tiền mặt',
       type: 'CASH',
-      initialBalance: 2_000_000,
+      initialBalance: DEMO_CASH_OPENING,
       currency: 'VND',
     },
   });
@@ -83,7 +84,7 @@ async function seedDemo(): Promise<void> {
       userId: user.id,
       name: 'Tài khoản ngân hàng',
       type: 'BANK',
-      initialBalance: 20_000_000,
+      initialBalance: DEMO_BANK_OPENING,
       currency: 'VND',
     },
   });
@@ -91,146 +92,26 @@ async function seedDemo(): Promise<void> {
   const categories = await prisma.category.findMany({ where: { isSystem: true } });
   const bySlug = new Map(categories.map((category) => [category.slug, category.id]));
 
-  const now = new Date();
-  const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1, 0, 0, 0));
-  const previousMonthStart = new Date(
-    Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1, 0, 0, 0),
-  );
+  const demo = buildDemoData(new Date());
+  const accountIds = { cash: cash.id, bank: bank.id };
+  await prisma.transaction.createMany({
+    data: demo.transactions.map(({ account, slug, ...transaction }) => ({
+      ...transaction,
+      userId: user.id,
+      accountId: accountIds[account],
+      categoryId: bySlug.get(slug) ?? null,
+    })),
+  });
 
-  const samples: Array<{
-    accountId: string;
-    slug: string | null;
-    type: TransactionType;
-    amount: number;
-    description: string;
-    dayOffset: number;
-  }> = [
-    {
-      accountId: bank.id,
-      slug: 'salary',
-      type: 'INCOME',
-      amount: 25_000_000,
-      description: 'Lương tháng này',
-      dayOffset: 1,
-    },
-    {
-      accountId: bank.id,
-      slug: 'housing',
-      type: 'EXPENSE',
-      amount: 6_000_000,
-      description: 'Tiền thuê nhà',
-      dayOffset: 2,
-    },
-    {
-      accountId: cash.id,
-      slug: 'food',
-      type: 'EXPENSE',
-      amount: 85_000,
-      description: 'Ăn trưa văn phòng',
-      dayOffset: 1,
-    },
-    {
-      accountId: cash.id,
-      slug: 'food',
-      type: 'EXPENSE',
-      amount: 210_000,
-      description: 'Đi chợ cuối tuần',
-      dayOffset: 3,
-    },
-    {
-      accountId: bank.id,
-      slug: 'transport',
-      type: 'EXPENSE',
-      amount: 120_000,
-      description: 'Đổ xăng xe máy',
-      dayOffset: 3,
-    },
-    {
-      accountId: bank.id,
-      slug: 'shopping',
-      type: 'EXPENSE',
-      amount: 450_000,
-      description: 'Mua quần áo',
-      dayOffset: 4,
-    },
-    {
-      accountId: cash.id,
-      slug: 'entertainment',
-      type: 'EXPENSE',
-      amount: 180_000,
-      description: 'Vé xem phim',
-      dayOffset: 5,
-    },
-    {
-      accountId: bank.id,
-      slug: 'health',
-      type: 'EXPENSE',
-      amount: 320_000,
-      description: 'Mua thuốc cảm cúm',
-      dayOffset: 6,
-    },
-    {
-      accountId: cash.id,
-      slug: 'education',
-      type: 'EXPENSE',
-      amount: 500_000,
-      description: 'Sách lập trình',
-      dayOffset: 7,
-    },
-    {
-      accountId: bank.id,
-      slug: 'housing',
-      type: 'EXPENSE',
-      amount: 6_000_000,
-      description: 'Tiền thuê nhà tháng trước',
-      dayOffset: -20,
-    },
-    {
-      accountId: cash.id,
-      slug: 'food',
-      type: 'EXPENSE',
-      amount: 150_000,
-      description: 'Cà phê và bánh mì',
-      dayOffset: -22,
-    },
-    {
-      accountId: bank.id,
-      slug: 'salary',
-      type: 'INCOME',
-      amount: 25_000_000,
-      description: 'Lương tháng trước',
-      dayOffset: -27,
-    },
-  ];
-
-  for (const [index, sample] of samples.entries()) {
-    const base = index >= 9 ? previousMonthStart : monthStart;
-    const occurredAt = new Date(base);
-    occurredAt.setUTCDate(base.getUTCDate() + Math.abs(sample.dayOffset));
-    occurredAt.setUTCHours(4, 30, 0, 0);
-    await prisma.transaction.create({
-      data: {
-        userId: user.id,
-        accountId: sample.accountId,
-        categoryId: sample.slug ? (bySlug.get(sample.slug) ?? null) : null,
-        type: sample.type,
-        amount: sample.amount,
-        description: sample.description,
-        occurredAt,
-      },
-    });
-  }
-
-  const monthEnd = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 0));
   await prisma.budget.create({
     data: {
       userId: user.id,
       categoryId: bySlug.get('food') ?? null,
       scopeKey: bySlug.get('food') ?? 'ALL',
       name: 'Ngân sách ăn uống',
-      periodStart: monthStart,
-      periodEnd: monthEnd,
-      limitAmount: 2_000_000,
+      periodStart: demo.currentMonthStart,
+      periodEnd: demo.currentMonthEnd,
+      limitAmount: 2_500_000,
       warningThresholds: [80, 100],
     },
   });
@@ -239,14 +120,10 @@ async function seedDemo(): Promise<void> {
       userId: user.id,
       name: 'Quỹ dự phòng',
       targetAmount: 50_000_000,
-      targetDate: new Date(Date.UTC(now.getUTCFullYear() + 1, 5, 30)),
+      startDate: demo.historyStart,
+      targetDate: new Date(Date.UTC(demo.currentMonthStart.getUTCFullYear() + 1, 5, 30)),
       contributions: {
-        create: {
-          userId: user.id,
-          amount: 5_000_000,
-          contributedAt: new Date(),
-          note: 'Khoản tiết kiệm đầu tiên',
-        },
+        create: demo.contributions.map((contribution) => ({ ...contribution, userId: user.id })),
       },
     },
   });

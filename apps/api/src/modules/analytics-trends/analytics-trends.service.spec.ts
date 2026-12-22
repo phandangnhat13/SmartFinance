@@ -269,6 +269,17 @@ describe('AnalyticsTrendsService.overview', () => {
         from: '2025-06-01',
         to: '2025-06-30',
       });
+      // Compared with 1-15 May, not with the whole of May.
+      expect(result.previous.period).toMatchObject({
+        label: '2025-05',
+        from: '2025-05-01',
+        to: '2025-05-15',
+        partial: true,
+      });
+      expect(prisma.transaction.groupBy.mock.calls[1][0].where.occurredAt).toEqual({
+        gte: new Date('2025-04-30T17:00:00.000Z'),
+        lt: new Date('2025-05-15T17:00:00.000Z'),
+      });
     } finally {
       jest.useRealTimers();
     }

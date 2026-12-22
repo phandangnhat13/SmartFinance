@@ -163,6 +163,58 @@ describe('savings-context', () => {
     expect(findInventedNumbers('Giữ lại 20% trong 6 tháng', allowed)).toEqual([]);
   });
 
+  describe('number guard', () => {
+    const allowed = () =>
+      collectAllowedNumbers(buildSavingsAiContext(recommendations(), progress()));
+
+    it.each([
+      ['Bạn nên để dành 50 triệu', '50 triệu'],
+      ['Bạn nên để dành 50tr', '50tr'],
+      ['Còn khoảng 100 nghìn', '100 nghìn'],
+      ['Tổng cộng 2 tỷ đồng', '2 tỷ'],
+      ['Có 1 tỷ 200 triệu', '1 tỷ 200 triệu'],
+      ['Hãy giảm 35% chi tiêu', '35'],
+      ['Hãy giảm 35 phần trăm', '35'],
+      ['Chỉ còn 50 VND', '50'],
+      ['Phí là $50', '50'],
+      ['Bạn có 50 000 000 VND', '50 000 000'],
+      // One hundred times the real capacity: the stored "4000000.00" must not
+      // whitelist its own digits.
+      ['Bạn tiết kiệm được 400.000.000 VND', '400.000.000'],
+      // 8 is a real month count and 30 a real day, but neither is a percentage.
+      ['Mục tiêu đạt 8%', '8'],
+      ['Mục tiêu đạt 30%', '30'],
+      ['Bạn nên để dành năm mươi triệu', 'mươi triệu'],
+    ])('flags the invented figure in "%s"', (text, expected) => {
+      expect(findInventedNumbers(text, allowed())).toEqual([expected]);
+    });
+
+    it.each([
+      'Thu nhập trung bình là 20 triệu, chi 15 triệu.',
+      'Đề xuất 4 triệu đồng mỗi tháng, giữ lại 20%.',
+      'Mức góp cần thiết là 2,375 triệu, tức 2.375.000 VND.',
+      'Mức góp cần thiết là 2 triệu 375 nghìn.',
+      'Đã hoàn thành 21% sau 10 tháng, còn 8 tháng.',
+      'Dự kiến xong ngày 30/06/2027, ưu tiên số 1.',
+      'Dữ liệu từ 2026-04 đến 2026-09.',
+    ])('accepts context figures and plain counts in "%s"', (text) => {
+      expect(findInventedNumbers(text, allowed())).toEqual([]);
+    });
+
+    it('also accepts the figures of an extra backend source', () => {
+      const context = buildSavingsAiContext(recommendations(), progress());
+      expect(findInventedNumbers('Góp 3.000.000 VND', collectAllowedNumbers(context))).toEqual([
+        '3.000.000',
+      ]);
+      expect(
+        findInventedNumbers(
+          'Góp 3.000.000 VND',
+          collectAllowedNumbers(context, { monthlySaving: '3000000.00' }),
+        ),
+      ).toEqual([]);
+    });
+  });
+
   it('does not invent a goal that is absent from the progress view', () => {
     const context = buildSavingsAiContext(
       recommendations({

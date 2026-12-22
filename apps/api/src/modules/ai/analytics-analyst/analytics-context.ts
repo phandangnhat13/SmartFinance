@@ -11,7 +11,7 @@ import type {
   HealthGroupKey,
   SavingsRecommendationsDto,
 } from '@smart-finance/shared-types';
-import { findInventedNumbers } from '../savings-assistant/savings-context';
+import { collectNumbers, findInventedNumbers } from '../number-guard';
 import { formatAmount, formatDateDisplay } from '../savings-assistant/savings-context';
 
 /**
@@ -469,60 +469,9 @@ export function formatNumber(value: number): string {
   return Number.isInteger(value) ? String(value) : VI_NUMBER.format(value);
 }
 
-/**
- * Every number the model is allowed to write: the context's own values, small
- * counts and calendar years. Formatted money ("10.000.000") is added in its
- * digit form so a model quoting a context amount is not rejected.
- */
+/** Every figure the model is allowed to write: the values of the context itself. */
 export function collectAnalyticsNumbers(context: AnalyticsAiContext): Set<string> {
-  const allowed = new Set<string>();
-  for (let value = 0; value <= 120; value += 1) allowed.add(String(value));
-  for (let year = 2000; year <= 2100; year += 1) allowed.add(String(year));
-
-  const addString = (value: string) => {
-    const trimmed = value.trim();
-    if (!trimmed) return;
-    if (/^-?\d+(?:[.,]\d+)?$/.test(trimmed)) {
-      const numeric = Number(trimmed.replace(',', '.'));
-      if (Number.isFinite(numeric)) {
-        allowed.add(String(numeric));
-        allowed.add(trimmed.replace(/[^\d]/g, ''));
-      }
-    }
-    // Numbers embedded in labels and formatted money, token by token, so a
-    // value like "2.500.000 VND (15.63% tổng chi)" allows 15.63 and not just
-    // its split digits.
-    const tokens = trimmed.match(/\d{1,3}(?:[.,]\d{3})+(?:[.,]\d{1,2})?|\d+(?:[.,]\d+)?/g) ?? [];
-    tokens.forEach((token) => {
-      allowed.add(token.replace(/[^\d]/g, '').replace(/^0+(?=\d)/, ''));
-      const asFloat = Number(token.replace(/\./g, '').replace(',', '.'));
-      if (Number.isFinite(asFloat)) allowed.add(String(asFloat));
-    });
-  };
-
-  const walk = (value: unknown): void => {
-    if (typeof value === 'number') {
-      const raw = String(value);
-      allowed.add(raw);
-      // Decimal shares are matched by their digits too ("15.63" → "1563"),
-      // because the text scanner strips separators before comparing.
-      allowed.add(raw.replace(/[^\d]/g, '').replace(/^0+(?=\d)/, ''));
-      return;
-    }
-    if (typeof value === 'string') {
-      addString(value);
-      return;
-    }
-    if (Array.isArray(value)) {
-      value.forEach(walk);
-      return;
-    }
-    if (value && typeof value === 'object') {
-      Object.values(value as Record<string, unknown>).forEach(walk);
-    }
-  };
-  walk(context);
-  return allowed;
+  return collectNumbers(context);
 }
 
 /**

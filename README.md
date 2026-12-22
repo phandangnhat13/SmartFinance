@@ -49,6 +49,7 @@ giải thích số liệu, và **phân loại giao dịch bằng AI** (đề xu�
   các tháng đã hoàn tất.
 - **Xu hướng nâng cao (M3a)**: overview/trends/income/expenses/period-comparison theo kỳ
   tháng, quý, năm hoặc khoảng tùy chọn; tháng không có giao dịch hiển thị là "không có dữ liệu".
+  Kỳ đang diễn ra được so với đúng số ngày đã trôi qua của kỳ trước (`partial: true`).
 - **Danh mục & ngân sách (M3b)**: tổng hợp theo danh mục (kể cả danh mục đã lưu trữ nếu có
   lịch sử), nhịp chi tiêu ngân sách và dự phóng ngày cạn hạn mức (`budget-pace`).
 - **Dự báo (M3c)**: 3 mô hình minh bạch (`historical_average`, `weighted_moving_average`,
@@ -195,7 +196,8 @@ Tạo dữ liệu demo (tùy chọn, có thể chạy lại an toàn):
 docker compose --profile tools run --rm seed
 ```
 
-Tài khoản demo được tạo khi `SEED_DEMO=true`: `demo@smartfinance.local` / `Demo1234!`
+Tài khoản demo được tạo khi `SEED_DEMO=true`: `demo@smartfinance.local` / `Demo1234!`, kèm giao dịch của
+7 tháng đã kết thúc và tháng hiện tại đến hôm nay (`prisma/demo-data.ts`)
 (có thể đổi bằng `DEMO_EMAIL` / `DEMO_PASSWORD`). **Không bật seed demo trên môi trường công khai.**
 
 Dừng và xóa toàn bộ dữ liệu Docker (thao tác phá hủy, chỉ dùng khi bạn chắc chắn):

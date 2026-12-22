@@ -11,6 +11,7 @@ import {
 import { chartTheme } from '../lib/chartTheme';
 import type { AiChatContext } from '../lib/ai-chat-context';
 import { analyticsCategories } from '../lib/explanations';
+import { comparedPeriodLabel } from '../lib/date';
 import { formatMoney, formatMonthLabel, formatPercent } from '../lib/format';
 import { AskAIAction, ExplainButton } from './Explain';
 import { Badge, ProgressBar } from './ui';
@@ -104,7 +105,9 @@ export function AnalyticsCategoryPanel({
           </p>
         </div>
         <div className="rounded-xl bg-surface-muted px-3 py-2">
-          <p className="text-xs text-ink-muted">Kỳ trước ({data.previousPeriod.label})</p>
+          <p className="text-xs text-ink-muted">
+            Kỳ trước ({comparedPeriodLabel(data.previousPeriod)})
+          </p>
           <p className="mt-0.5 text-sm font-semibold text-ink">
             {formatMoney(data.previousTotal, currency)}
           </p>

@@ -39,7 +39,12 @@ import {
 import { useAuth } from '../context/AuthContext';
 import type { AiChatContext } from '../lib/ai-chat-context';
 import { api, errorMessage } from '../lib/api';
-import { calendarMonthRange, currentMonthRange, todayInTimeZone } from '../lib/date';
+import {
+  calendarMonthRange,
+  comparedPeriodLabel,
+  currentMonthRange,
+  todayInTimeZone,
+} from '../lib/date';
 import {
   analyticsExpense,
   analyticsIncome,
@@ -525,6 +530,9 @@ export function AnalyticsPage() {
                 Kỳ {period.label} ({period.from} → {period.to})
               </span>
               <PeriodBadge status={period.status} label="Kỳ hiện tại" />
+              {overview?.previous.period.partial ? (
+                <span>· so với kỳ {comparedPeriodLabel(overview.previous.period)}</span>
+              ) : null}
             </>
           ) : null}
           <span>

@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { calendarMonthRange, currentMonthRange, inputToIso, isoToInput } from './date';
+import {
+  calendarMonthRange,
+  comparedPeriodLabel,
+  currentMonthRange,
+  inputToIso,
+  isoToInput,
+} from './date';
 
 describe('datetime-local conversion', () => {
   it('interprets wall-clock input in the user timezone', () => {
@@ -39,5 +45,14 @@ describe('calendarMonthRange', () => {
     const range = calendarMonthRange('2026-13');
     expect(range.from).toMatch(/^\d{4}-\d{2}-01$/);
     expect(range.to).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  });
+});
+
+describe('comparedPeriodLabel', () => {
+  it('states the cut-off day of a shortened period and leaves full periods alone', () => {
+    expect(comparedPeriodLabel({ label: '2025-05', to: '2025-05-15', partial: true })).toBe(
+      '2025-05 (đến 15/05)',
+    );
+    expect(comparedPeriodLabel({ label: '2025-05', to: '2025-05-31' })).toBe('2025-05');
   });
 });

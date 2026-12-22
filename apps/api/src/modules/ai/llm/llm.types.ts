@@ -17,11 +17,25 @@ export type LlmFallbackReason =
   | 'provider_error'
   | 'invalid_response';
 
+/**
+ * `max_tokens` caps thinking and the visible answer together, and current Claude
+ * models think before every answer. A cap sized for the answer alone can be used
+ * up by thinking, so every call adds this allowance. It is a ceiling, not a
+ * target: unused tokens are not billed.
+ */
+const THINKING_TOKEN_ALLOWANCE = 4_000;
+
+/** Token cap for a call whose visible answer needs up to `answerTokens`. */
+export function outputBudget(answerTokens: number): number {
+  return answerTokens + THINKING_TOKEN_ALLOWANCE;
+}
+
 export interface LlmCompletionRequest {
   /** Stable instructions. Kept separate so user text can never become a system prompt. */
   system: string;
   /** JSON payload with the question and the backend-computed context. */
   user: string;
+  /** Cap on thinking plus the answer; build it with `outputBudget`. */
   maxTokens: number;
 }
 

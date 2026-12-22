@@ -176,6 +176,22 @@ describe('forecast engine — backtesting and model selection', () => {
     expect(result.confidence.level).toBe('high');
   });
 
+  it('gives the most recent month the largest weight in the moving average', () => {
+    const actuals = [
+      month('2025-01', 1_000, 100),
+      month('2025-02', 1_000, 100),
+      month('2025-03', 1_000, 400),
+      // Exactly (100×1 + 100×2 + 400×3) / 6; oldest-first weights would give 150.
+      month('2025-04', 1_000, 250),
+    ];
+    const result = forecastSeries(actuals, 'expense', ['2025-05']);
+
+    expect(result.scores.find((score) => score.model === 'weighted_moving_average')?.mae).toBe(0);
+    expect(result.model).toBe('weighted_moving_average');
+    // (100×1 + 400×2 + 250×3) / 6
+    expect(result.months).toEqual([{ month: '2025-05', amount: 275 }]);
+  });
+
   it('prefers the simplest model on an exact tie', () => {
     const actuals = [
       month('2025-01', 1_000, 100),

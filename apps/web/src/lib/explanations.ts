@@ -231,7 +231,7 @@ export const analyticsPeriodComparison: Explanation = {
   id: 'analytics.periodComparison',
   title: 'So sánh với kỳ trước',
   summary: 'Chênh lệch thu nhập, chi tiêu và tỷ lệ tiết kiệm so với kỳ liền trước cùng độ dài.',
-  what: 'So sánh kỳ đang xem với kỳ liền trước: tháng trước một tháng, quý trước một quý, năm trước một năm; với khoảng ngày tự chọn, kỳ trước là khoảng dài bằng vậy kết thúc ngay trước ngày bắt đầu.',
+  what: 'So sánh kỳ đang xem với kỳ liền trước: tháng trước một tháng, quý trước một quý, năm trước một năm; với khoảng ngày tự chọn, kỳ trước là khoảng dài bằng vậy kết thúc ngay trước ngày bắt đầu. Khi kỳ đang xem chưa kết thúc, kỳ trước chỉ tính đến cùng ngày.',
   why: 'Con số tuyệt đối khó đánh giá nếu không có mốc so sánh; so với kỳ trước cho thấy xu hướng tăng hay giảm.',
   formula:
     'Thay đổi % = (Giá trị kỳ này − Giá trị kỳ trước) / Giá trị kỳ trước × 100\nĐể trống nếu kỳ trước bằng 0\nĐiểm % tỷ lệ tiết kiệm = tỷ lệ kỳ này − tỷ lệ kỳ trước',
@@ -239,13 +239,13 @@ export const analyticsPeriodComparison: Explanation = {
     'Phần trăm dương là tăng, âm là giảm. Với chi tiêu, tăng là điều cần chú ý; với thu nhập và dòng tiền ròng, tăng thường là tích cực.',
   limitations: [
     'Kỳ trước bằng 0 thì không có phần trăm thay đổi (tránh chia cho 0).',
-    'Kỳ đang diễn ra chưa trọn vẹn nên so sánh với kỳ trước đã kết thúc có thể chưa công bằng.',
+    'Kỳ đang diễn ra chỉ so với cùng số ngày của kỳ trước; khoản định kỳ rơi vào ngày khác nhau vẫn có thể gây lệch.',
   ],
   assistantType: ANALYTICS,
   aiPrompt:
     'Giải thích phần So sánh với kỳ trước ở trang Phân tích của tôi và những thay đổi đáng chú ý.',
   source:
-    'apps/api/src/modules/analytics-trends/analytics-period.ts:75-214; analytics-trends.service.ts:335-352,539-595',
+    'apps/api/src/modules/analytics-trends/analytics-period.ts:46-254; analytics-trends.service.ts:335-353,540-596',
 };
 
 export const analyticsHealthScore: Explanation = {
@@ -339,7 +339,7 @@ export const analyticsForecast: Explanation = {
   what: 'Dự báo dựa trên lịch sử các tháng đã kết thúc. Hệ thống chọn mô hình có sai số thấp nhất trên dữ liệu quá khứ và hiển thị kèm khoảng tốt nhất – xấu nhất.',
   why: 'Giúp chuẩn bị trước cho tháng tới thay vì chỉ nhìn lại quá khứ.',
   formula:
-    'Cần ≥ 3 tháng đã hoàn tất có giao dịch\nMô hình: trung bình lịch sử, trung bình có trọng số hoặc xu hướng tuyến tính\nDự báo ròng = tổng thu nhập dự báo − tổng chi tiêu dự báo\nSố dư dự kiến = số dư hiện tại + thu nhập còn lại − chi tiêu còn lại',
+    'Cần ≥ 3 tháng đã hoàn tất có giao dịch\nMô hình: trung bình lịch sử, trung bình có trọng số (3 tháng cuối, tháng gần nhất nặng nhất) hoặc xu hướng tuyến tính\nDự báo ròng = tổng thu nhập dự báo − tổng chi tiêu dự báo\nSố dư dự kiến = số dư hiện tại + thu nhập còn lại − chi tiêu còn lại',
   howToRead:
     'Dự báo tháng hiện tại chỉ tính phần còn lại của tháng. Độ tin cậy cao khi có nhiều tháng dữ liệu, sai số quá khứ thấp và dữ liệu liên tục.',
   limitations: [
@@ -351,7 +351,7 @@ export const analyticsForecast: Explanation = {
   aiPrompt:
     'Giải thích dự báo tài chính của tôi: mô hình được dùng, độ tin cậy và những rủi ro cần lưu ý.',
   source:
-    'apps/api/src/modules/analytics-forecast/forecast-engine.ts:18-306; analytics-forecast.service.ts:239-477',
+    'apps/api/src/modules/analytics-forecast/forecast-engine.ts:19-308; analytics-forecast.service.ts:239-477',
 };
 
 /* ---------------------------------- budgets --------------------------------- */

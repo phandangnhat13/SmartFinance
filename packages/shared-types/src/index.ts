@@ -401,6 +401,11 @@ export interface AnalyticsPeriodDescriptorDto {
   to: string;
   /** `in_progress` when the period has not ended yet. */
   status: AnalyticsPeriodStatus;
+  /**
+   * Set on a previous period that stops at `to` instead of its calendar end, so
+   * a running period is compared with the same number of elapsed days.
+   */
+  partial?: boolean;
 }
 
 export interface AnalyticsChangeDto {

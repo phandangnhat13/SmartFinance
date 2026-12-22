@@ -120,6 +120,50 @@ function isValidDate(value: string): boolean {
   );
 }
 
+const NUMBER_WORDS: Record<string, number> = {
+  mot: 1,
+  hai: 2,
+  ba: 3,
+  bon: 4,
+  nam: 5,
+  sau: 6,
+  bay: 7,
+  tam: 8,
+  chin: 9,
+  muoi: 10,
+};
+const MAX_PLAN_MONTHS = 600;
+
+/**
+ * Length of a plan in months ("trong 6 tháng", "sau 1 năm rưỡi", "6 tháng nữa"),
+ * or null. A look back ("trong 6 tháng qua") is history, not a plan.
+ */
+export function extractDurationMonths(message: string): number | null {
+  const text = normalizeText(message);
+  const quantity = `(\\d+(?:[.,]\\d+)?|nua|${Object.keys(NUMBER_WORDS).join('|')})`;
+  const unit = '(thang|nam)\\b( ruoi\\b)?';
+  const history = '(?! (?:qua|gan day|gan nhat|vua roi|vua qua|truoc)\\b)';
+  const match =
+    text.match(new RegExp(`\\b(?:trong|sau)(?: vong| khoang)? ${quantity} ?${unit}${history}`)) ??
+    text.match(new RegExp(`\\b${quantity} ?${unit} nua\\b`));
+  if (!match) return null;
+
+  const [, amount, period, half] = match;
+  const base = amount === 'nua' ? 0.5 : (NUMBER_WORDS[amount] ?? Number(amount.replace(',', '.')));
+  const months = Math.round((base + (half ? 0.5 : 0)) * (period === 'nam' ? 12 : 1));
+  return months >= 1 && months <= MAX_PLAN_MONTHS ? months : null;
+}
+
+/** True when the amount in the text is stated per month, not as a total. */
+function statesMonthlyAmount(text: string): boolean {
+  // "3 triệu mỗi tháng", "2.000.000đ/tháng", "500k 1 tháng".
+  if (/(?:\d|trieu|tr|nghin|ngan|k|d|vnd|dong)\s*(?:\/|moi |hang |mot |1 )\s*thang\b/.test(text)) {
+    return true;
+  }
+  // "Mỗi tháng tôi góp 2 triệu" does, "bao nhiêu mỗi tháng để có 20 triệu" does not.
+  return /(?:\b(?:moi|hang) |\/\s*)thang\b/.test(text) && !/bao nhieu/.test(text);
+}
+
 /** Best matching goal by name; falls back to the only active goal. */
 export function matchGoal(
   message: string,
@@ -135,6 +179,28 @@ export function matchGoal(
   if (byName.length > 0) return { goal: byName[0], byName: true };
   if (active.length === 1) return { goal: active[0], byName: false };
   return { goal: null, byName: false };
+}
+
+function formatPlainAmount(amount: number): string {
+  return new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 }).format(amount);
+}
+
+function newGoalClarification(
+  amount: number,
+  duration: number | null,
+  date: string | null,
+): string {
+  const end =
+    duration !== null
+      ? ` trong ${duration} tháng`
+      : date !== null
+        ? ` trước ngày ${date.split('-').reverse().join('/')}`
+        : '';
+  return (
+    `Mình hiểu ${formatPlainAmount(amount)}${end} là tổng số tiền của một mục tiêu mới, ` +
+    'nên mình không gán vào mục tiêu đang có. Bạn hãy tạo mục tiêu ở màn hình Mục tiêu tiết kiệm để xem mức góp ' +
+    'cần thiết. Nếu đây là mức góp hằng tháng, bạn hãy hỏi lại, ví dụ: “Nếu góp 2.000.000 ₫ mỗi tháng thì sao?”.'
+  );
 }
 
 export function interpretScenario(
@@ -157,7 +223,29 @@ export function interpretScenario(
   const wantsMonthly = /(moi thang|hang thang|\/thang|\bgop\b|tiet kiem|de danh|danh ra)/.test(
     text,
   );
-  const looksLikeScenario = /(neu|gia su|thu xem|mo phong|thi sao|lieu)/.test(text);
+  // "Liệu" only hints at a scenario next to an amount: alone it opens an advice
+  // question, and it is also the second half of "dữ liệu".
+  const looksLikeScenario =
+    /(neu|gia su|thu xem|mo phong|thi sao)/.test(text) || (amount !== null && /lieu/.test(text));
+  const asksForAdvice =
+    /(bao nhieu|lam sao|lam the nao|lam gi|cach nao|the nao|co nen|toi nen|vi sao|tai sao|co the|goi y|hop ly)/.test(
+      text,
+    );
+
+  const duration = extractDurationMonths(message);
+  const changesExistingGoal =
+    /(doi|tang|giam|chinh|sua)\s+muc tieu|muc tieu\s+(thanh|len|xuong)/.test(text);
+  const statesTotal =
+    amount !== null &&
+    !changesExistingGoal &&
+    !wantsDeadline &&
+    !wantsBudget &&
+    !statesMonthlyAmount(text);
+  const hasPlanEnd = duration !== null || (date !== null && /\b(truoc|den|vao)\b/.test(text));
+  const namesPurpose =
+    /\b(muon|can|du dinh|dinh(?! ky)|ke hoach)\b.*\b(tiet kiem|de danh|mua|tich luy|gom)\b|\bde (mua|sam|di|xay|sua|cuoi|hoc|dat coc)\b/.test(
+      text,
+    );
 
   const base = {
     ...EMPTY,
@@ -172,6 +260,26 @@ export function interpretScenario(
       goals.map((item) => item.name).join(', ') || 'chưa có mục tiêu nào'
     }.`,
   });
+
+  // An amount over a period, or for a purpose, is the total of a plan. Reading it
+  // as a monthly contribution to whichever goal happens to exist would simulate
+  // something the user never said.
+  if (statesTotal && !byName && (hasPlanEnd || namesPurpose)) {
+    return {
+      ...EMPTY,
+      looksLikeScenario: true,
+      clarification: newGoalClarification(amount, duration, date),
+    };
+  }
+  if (statesTotal && byName && duration !== null) {
+    return {
+      ...base,
+      looksLikeScenario: true,
+      clarification:
+        `${formatPlainAmount(amount)} trong ${duration} tháng là tổng số tiền bạn muốn có, hay mức góp mỗi tháng ` +
+        `cho mục tiêu ${goal?.name}? Nếu là mức góp, bạn hãy nói rõ “mỗi tháng”.`,
+    };
+  }
 
   if (wantsTarget && amount !== null) {
     if (!goal) return needGoalClarification();
@@ -204,7 +312,14 @@ export function interpretScenario(
     return { ...base, scenario: 'MULTI_GOAL_BUDGET', budget: String(amount), confidence: 'high' };
   }
 
-  if (amount !== null && (wantsMonthly || looksLikeScenario || amounts.length === 1)) {
+  // "Tôi có 5 triệu thì nên làm gì?" mentions an amount but asks for advice.
+  const onlyAsksForAdvice =
+    asksForAdvice && !looksLikeScenario && !statesMonthlyAmount(text) && !/\bgop\b/.test(text);
+  if (
+    amount !== null &&
+    !onlyAsksForAdvice &&
+    (wantsMonthly || looksLikeScenario || amounts.length === 1)
+  ) {
     if (!goal) return needGoalClarification();
     return {
       ...base,
@@ -219,7 +334,9 @@ export function interpretScenario(
       looksLikeScenario || wantsMonthly || wantsDeadline || wantsBudget || wantsTarget;
     return {
       ...base,
-      looksLikeScenario: scenarioHint,
+      // "Tôi nên tiết kiệm bao nhiêu mỗi tháng?" asks for an answer; asking the
+      // user for an amount in return would be backwards.
+      looksLikeScenario: looksLikeScenario || wantsDeadline || (scenarioHint && !asksForAdvice),
       clarification: scenarioHint
         ? 'Mình chưa thấy số tiền hoặc ngày cụ thể. Bạn thử nói rõ hơn, ví dụ: “Nếu góp 2.000.000 ₫ mỗi tháng cho mục tiêu Du lịch thì sao?”'
         : null,

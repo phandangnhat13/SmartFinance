@@ -357,7 +357,10 @@ export function parseRecommendations(
         ? confidenceValue
         : 'medium';
     const limitations = stringArray(item, 'limitations', 3);
-    assertNoInventedNumbers(`${title} ${detail} ${expectedImpact}`, allowedNumbers);
+    assertNoInventedNumbers(
+      [title, detail, expectedImpact, ...limitations].join('\n'),
+      allowedNumbers,
+    );
     return { title, detail, expectedImpact, evidenceKeys, confidence, limitations };
   });
 }

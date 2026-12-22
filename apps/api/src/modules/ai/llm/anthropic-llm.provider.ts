@@ -21,7 +21,15 @@ interface AnthropicContentBlock {
 interface AnthropicMessageResponse {
   content?: unknown;
   model?: unknown;
+  stop_reason?: unknown;
 }
+
+/**
+ * The only stop reasons that mean the answer is complete. Everything else
+ * (`max_tokens`, `model_context_window_exceeded`, `refusal`, …) can still carry
+ * text, but it is cut off or not an answer, so it is never shown.
+ */
+const FINISHED_STOP_REASONS = new Set(['end_turn', 'stop_sequence']);
 
 /**
  * Anthropic Messages API adapter over `fetch`.
@@ -130,6 +138,9 @@ export class AnthropicLlmProvider implements LlmProvider {
       throw new LlmInvalidResponseError('Phản hồi AI không phải JSON');
     }
 
+    if (typeof body.stop_reason === 'string' && !FINISHED_STOP_REASONS.has(body.stop_reason)) {
+      throw new LlmInvalidResponseError(`Phản hồi AI chưa hoàn chỉnh (${body.stop_reason})`);
+    }
     if (!Array.isArray(body.content)) {
       throw new LlmInvalidResponseError('Phản hồi AI thiếu nội dung');
     }

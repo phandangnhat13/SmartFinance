@@ -10,7 +10,7 @@ import {
 } from './savings-ai-output';
 import type { SavingsAiContext } from './savings-context';
 
-const ALLOWED = new Set(['0', '2000000', '4000000', '5000000', '20', '6', '2027', '2026']);
+const ALLOWED = new Set(['0', '2000000', '4000000', '5000000', '20%']);
 const KEYS = new Set(['capacity', 'monthly_budget', 'goal:g1', 'progress:g1']);
 
 const CONTEXT = {

@@ -219,4 +219,20 @@ describe('numeric whitelist', () => {
 
     expect(findAnalyticsInventedNumbers('Thu 20.000.000 VND, chi 16000000.', allowed)).toEqual([]);
   });
+
+  it.each([
+    ['Bạn nên để dành 50 triệu mỗi tháng.', '50 triệu'],
+    ['Hãy giảm 35% chi tiêu ăn uống.', '35'],
+    ['Chỉ còn 50 VND.', '50'],
+  ])('flags a small invented figure once its unit is read: "%s"', (text, expected) => {
+    const allowed = collectAnalyticsNumbers(fullContext());
+
+    expect(findAnalyticsInventedNumbers(text, allowed)).toEqual([expected]);
+  });
+
+  it('accepts context amounts written with a scale word', () => {
+    const allowed = collectAnalyticsNumbers(fullContext());
+
+    expect(findAnalyticsInventedNumbers('Thu 20 triệu, chi 16 triệu.', allowed)).toEqual([]);
+  });
 });

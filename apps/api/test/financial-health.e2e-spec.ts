@@ -333,7 +333,8 @@ describe('Financial health API (e2e)', () => {
       userId: session.id,
       name: 'Mục tiêu',
       target: '10000000',
-      startDate: dateOnly(firstDay(monthsAgo(1))),
+      // Far enough back to be behind plan on every day of the month.
+      startDate: dateOnly(firstDay(monthsAgo(3))),
       targetDate: dateOnly(lastDay(monthsAhead(6))),
       contribution: '1000000',
       contributionAt: DateTime.now().setZone(TZ).toJSDate(),
